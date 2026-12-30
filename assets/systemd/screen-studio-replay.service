@@ -5,7 +5,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/screen-studio-cli _run-daemon
+ExecStart=%h/.local/bin/screen-studio-daemon
 Restart=on-failure
 RestartSec=3
 KillMode=mixed

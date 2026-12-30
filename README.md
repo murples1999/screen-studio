@@ -110,21 +110,20 @@ The installer will:
 
 ## Post-Install System Setup
 
-### 1. Hyprland Keybindings
+### 1. Hyprland Keybindings (Omarchy `bindings.lua`)
 
-Add your preferred clipping hotkeys to `~/.config/hypr/bindings.conf` (or `~/.config/hypr/bindings.lua` on Omarchy) and reload Hyprland:
+Add your clipping hotkeys to `~/.config/hypr/bindings.lua` and reload Hyprland:
 
-```ini
-# Quick Clip (last 60s)
-bindd = SUPER, Next, Save 60s quick clip, exec, ~/.local/bin/screen-studio-cli clip-quick
-# Extended Clip (last 5m)
-bindd = SUPER SHIFT, Next, Save 5m extended clip, exec, ~/.local/bin/screen-studio-cli clip-extended
-# Retro + Continue Recording (2m lookback + continue)
-bindd = SUPER, Prior, Start/stop retro highlight recording, exec, ~/.local/bin/screen-studio-cli highlight
-# Drop Timeline Bookmark
-bindd = SUPER, B, Drop recording bookmark, exec, ~/.local/bin/screen-studio-cli bookmark
-# Open Screen Studio
-bindd = SUPER SHIFT, R, Open Screen Studio, exec, ~/.local/bin/screen-studio
+```lua
+-- Screen Studio capture controls
+o.rebind("SUPER + Home", "Screen Studio: manual recording", "~/.local/bin/screen-studio-cli record-toggle")
+o.bind("SUPER + End", "Screen Studio: replay buffer on/off", "~/.local/bin/screen-studio-cli replay-toggle")
+o.bind("SUPER + Prior", "Screen Studio: retro + continue recording", "~/.local/bin/screen-studio-cli clip-toggle")
+o.bind("SUPER + Next", "Screen Studio: quick clip (last 60s)", "~/.local/bin/screen-studio-cli clip-quick")
+o.bind("SUPER + SHIFT + Next", "Screen Studio: extended clip (last 5m)", "~/.local/bin/screen-studio-cli clip-extended")
+o.bind("SUPER + Insert", "Screen Studio: drop bookmark", "~/.local/bin/screen-studio-cli bookmark")
+o.bind("SUPER + ALT + F10", "Screen Studio: capture status", "~/.local/bin/screen-studio-cli status-notify")
+o.bind("SUPER + ALT + F12", "Screen Studio: stop all capture", "~/.local/bin/screen-studio-cli stop")
 ```
 
 ### 2. Enable the Omarchy Quickshell Bar Widget

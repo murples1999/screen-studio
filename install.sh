@@ -86,6 +86,12 @@ export PYTHONPATH="${INSTALL_DIR}\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -m screen_studio.cli "\$@"
 EOF
 
+cat > "${BIN_DIR}/screen-studio-daemon" <<EOF
+#!/usr/bin/env bash
+export PYTHONPATH="${INSTALL_DIR}\${PYTHONPATH:+:\$PYTHONPATH}"
+exec /usr/bin/python3 -m screen_studio.ring_daemon "\$@"
+EOF
+
 cat > "${BIN_DIR}/screen-studio-webcam" <<EOF
 #!/usr/bin/env bash
 export PYTHONPATH="${INSTALL_DIR}\${PYTHONPATH:+:\$PYTHONPATH}"
@@ -108,6 +114,7 @@ chmod +x \
     "${BIN_DIR}/screen-studio" \
     "${BIN_DIR}/screen-studio-mcp" \
     "${BIN_DIR}/screen-studio-cli" \
+    "${BIN_DIR}/screen-studio-daemon" \
     "${BIN_DIR}/screen-studio-webcam" \
     "${BIN_DIR}/screen-studio-audio-ring" \
     "${BIN_DIR}/screen-studio-camera-broker"
