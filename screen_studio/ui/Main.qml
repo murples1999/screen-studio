@@ -604,7 +604,7 @@ ApplicationWindow {
         settingsView.selFps = Number(s.fps || 60)
         settingsView.selCodec = String(s.codec || "hevc")
         settingsView.selQuality = String(s.quality || "very_high")
-        fldStorageRoot.text = String(s.recordings_root || studio.recordingsRoot || "")
+        fldStorageRoot.text = String((s.disk_uuid ? studio.recordingsRoot : (s.recordings_root || studio.recordingsRoot)) || "")
         spMinFree.value = Number(s.minimum_free_gib || 20)
         settingsView.selMic = String(s.microphone || "screen_studio_mic")
         slAtt.value = Number(s.mic_attenuation_db !== undefined ? s.mic_attenuation_db : 80)
