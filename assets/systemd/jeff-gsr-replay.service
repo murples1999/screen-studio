@@ -1,0 +1,15 @@
+[Unit]
+Description=Screen Studio RAM-backed Replay Buffer Daemon
+After=graphical-session-pre.target pipewire.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/jeff-gsr _run-daemon
+Restart=on-failure
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=graphical-session.target

@@ -1,0 +1,4 @@
+# Python dependencies installed inside .venv (--system-site-packages inherits system PySide6/Qt6)
+faster-whisper>=1.1.0
+opencv-python-headless>=4.10.0,<5.0.0
+numpy>=1.26.0

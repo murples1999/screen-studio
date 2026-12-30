@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Screen Studio
+Comment=Quick Clip Recorder & Editor for Omarchy
+Exec=screen-studio
+Icon=screen-studio
+Terminal=false
+Categories=AudioVideo;Video;Recorder;
+Keywords=screen;recording;clip;shorts;tiktok;omarchy;
+StartupWMClass=screen-studio

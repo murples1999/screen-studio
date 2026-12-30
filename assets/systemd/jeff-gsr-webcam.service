@@ -1,0 +1,15 @@
+[Unit]
+Description=Screen Studio RAM Webcam Ring Sidecar
+After=graphical-session-pre.target jeff-gsr-replay.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/jeff-gsr-webcam
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=graphical-session.target

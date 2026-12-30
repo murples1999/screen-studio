@@ -1,0 +1,15 @@
+[Unit]
+Description=Screen Studio Low-CPU Shared Webcam Broker (v4l2loopback)
+After=graphical-session-pre.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/jeff-camera-broker
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=graphical-session.target

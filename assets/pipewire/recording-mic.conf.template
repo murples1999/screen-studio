@@ -1,0 +1,91 @@
+# Generic PipeWire filter-chain: DeepFilterNet (spectral denoiser) -> RNNoise (VAD silence gate)
+# -> Dual-Ear Stereo at 2048/48000 quantum (zero xruns, dead-quiet idle floor, crisp voice).
+# Replace __TARGET_MIC_NODE__ with your physical microphone's PipeWire node name
+# (find it with: pactl list short sources)
+context.properties = {
+    core.daemon = false
+    remote.name = pipewire-0
+    log.level = 1
+    default.clock.min-quantum = 2048
+}
+
+context.spa-libs = {
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.* = support/libspa-support
+}
+
+context.modules = [
+    { name = libpipewire-module-rt flags = [ ifexists nofail ] }
+    { name = libpipewire-module-protocol-native }
+    { name = libpipewire-module-client-node }
+    { name = libpipewire-module-adapter }
+    {
+        name = libpipewire-module-filter-chain
+        args = {
+            node.description = "Screen Studio Mic (DeepFilterNet + Gate)"
+            media.name       = "Screen Studio Mic (DeepFilterNet + Gate)"
+            node.latency     = "2048/48000"
+            filter.graph = {
+                nodes = [
+                    {
+                        type   = ladspa
+                        name   = df
+                        plugin = /usr/lib/ladspa/libdeep_filter_ladspa.so
+                        label  = deep_filter_mono
+                        control = {
+                            "Attenuation Limit (dB)" = 80
+                        }
+                    }
+                    {
+                        type   = ladspa
+                        name   = rnnoise
+                        plugin = /usr/lib/ladspa/librnnoise_ladspa.so
+                        label  = noise_suppressor_mono
+                        control = {
+                            "VAD Threshold (%)" = 85.0
+                            "VAD Grace Period (ms)" = 250
+                            "Retroactive VAD Grace (ms)" = 40
+                        }
+                    }
+                    {
+                        type   = builtin
+                        name   = copyL
+                        label  = copy
+                    }
+                    {
+                        type   = builtin
+                        name   = copyR
+                        label  = copy
+                    }
+                ]
+                links = [
+                    { output = "df:Audio Out" input = "rnnoise:Input" }
+                    { output = "rnnoise:Output" input = "copyL:In" }
+                    { output = "rnnoise:Output" input = "copyR:In" }
+                ]
+                inputs  = [ "df:Audio In" ]
+                outputs = [ "copyL:Out" "copyR:Out" ]
+            }
+            capture.props = {
+                node.name = capture.jeff_recording_mic
+                target.object = "__TARGET_MIC_NODE__"
+                node.passive = true
+                node.dont-fallback = true
+                node.linger = true
+                audio.rate = 48000
+                audio.channels = 1
+                audio.position = [ MONO ]
+            }
+            playback.props = {
+                node.name = jeff_recording_mic
+                node.description = "Screen Studio Mic (DeepFilterNet + Gate)"
+                media.class = Audio/Source
+                node.virtual = true
+                priority.session = 2500
+                audio.rate = 48000
+                audio.channels = 2
+                audio.position = [ FL FR ]
+            }
+        }
+    }
+]

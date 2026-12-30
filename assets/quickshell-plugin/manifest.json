@@ -1,0 +1,20 @@
+{
+  "schemaVersion": 1,
+  "id": "screen-studio.recording",
+  "name": "Screen Studio Recording",
+  "version": "1.0.0",
+  "author": "Screen Studio",
+  "description": "Color-coded capture dot with replay buffer, quick clip, highlight recording, and Studio launcher",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "BarWidget.qml"
+  },
+  "barWidget": {
+    "displayName": "Screen Studio",
+    "description": "Quick clip & replay buffer status and controls for Screen Studio",
+    "category": "Status",
+    "allowMultiple": false
+  }
+}

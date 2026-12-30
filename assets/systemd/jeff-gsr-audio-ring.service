@@ -1,0 +1,15 @@
+[Unit]
+Description=Screen Studio Dynamic Per-App PipeWire Audio Ring
+After=graphical-session-pre.target pipewire.service jeff-gsr-replay.service
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/jeff-gsr-audio-ring
+Restart=on-failure
+RestartSec=5
+KillMode=mixed
+TimeoutStopSec=15
+
+[Install]
+WantedBy=graphical-session.target
