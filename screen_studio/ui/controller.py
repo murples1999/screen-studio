@@ -845,27 +845,51 @@ class StudioController(QObject):
 
             mics: list[dict[str, Any]] = []
             try:
-                res = subprocess.run(["/usr/bin/pactl", "list", "short", "sources"], capture_output=True, text=True, timeout=3)
-                if res.returncode == 0:
-                    for line in res.stdout.splitlines():
-                        parts = line.split("\t")
-                        if len(parts) >= 2 and not parts[1].endswith(".monitor"):
-                            nid = parts[1]
-                            lbl = "Screen Studio Mic (Filtered)" if nid == "screen_studio_mic" else nid
-                            mics.append({"id": nid, "label": lbl})
+                res = subprocess.run(["/usr/bin/pactl", "-f", "json", "list", "sources"], capture_output=True, text=True, timeout=3)
+                if res.returncode == 0 and res.stdout.strip():
+                    for src in json.loads(res.stdout):
+                        nid = str(src.get("name") or "")
+                        if not nid or nid.endswith(".monitor"):
+                            continue
+                        desc = str(src.get("description") or nid).strip()
+                        if nid == "screen_studio_mic":
+                            lbl = desc if desc != nid else "Screen Studio Mic (Filtered)"
+                        else:
+                            lbl = re.sub(r"\s+Analog Stereo$", "", desc)
+                        mics.append({"id": nid, "label": lbl})
             except Exception:
                 pass
 
             webcams: list[dict[str, Any]] = []
+            seen_dev_targets: set[str] = set()
             by_id = pathlib.Path("/dev/v4l/by-id")
             if by_id.is_dir():
                 for p in sorted(by_id.iterdir()):
-                    if p.name.endswith("-video-index0"):
-                        webcams.append({"id": str(p), "label": p.name.replace("-video-index0", "")})
+                    if not p.name.endswith("-video-index0"):
+                        continue
+                    try:
+                        real = p.resolve()
+                        seen_dev_targets.add(str(real))
+                        name_p = pathlib.Path("/sys/class/video4linux") / real.name / "name"
+                        friendly = name_p.read_text().strip() if name_p.exists() else p.name
+                        # Clean redundant vendor prefix if duplicated (e.g. "Brio 101: Brio 101" -> "Brio 101")
+                        if ":" in friendly:
+                            lhs, rhs = [x.strip() for x in friendly.split(":", 1)]
+                            friendly = rhs if rhs.lower().startswith(lhs.lower()[:6]) else friendly
+                        webcams.append({"id": str(p), "label": f"{friendly} ({real.name})"})
+                    except OSError:
+                        pass
             for p in sorted(pathlib.Path("/dev").glob("video*")):
+                if str(p) in seen_dev_targets:
+                    continue
                 name_p = pathlib.Path("/sys/class/video4linux") / p.name / "name"
-                lbl = name_p.read_text().strip() if name_p.exists() else p.name
-                webcams.append({"id": str(p), "label": f"{p} ({lbl})"})
+                if not name_p.exists():
+                    continue
+                lbl = name_p.read_text().strip()
+                if not lbl:
+                    continue
+                # Skip secondary V4L2 metadata nodes (usually odd index right after a physical USB camera)
+                webcams.append({"id": str(p), "label": f"{lbl} ({p.name})"})
 
             svc_defs = [
                 ("screen-studio-replay.service", "Replay Buffer"),

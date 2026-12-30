@@ -866,6 +866,14 @@ ApplicationWindow {
             property string selWcSize: "1920x1080"
             property int selWcFps: 30
 
+            function labelFor(list, idVal, fallback) {
+                var arr = list || []
+                for (var i = 0; i < arr.length; i++) {
+                    if (arr[i].id === idVal) return arr[i].label
+                }
+                return fallback || idVal
+            }
+
             Item {
                 id: setPageItem
                 width: settingsView.availableWidth
@@ -975,7 +983,7 @@ ApplicationWindow {
                                         border.color: monPop.opened ? win.accent : win.borderSubtle
                                         RowLayout {
                                             anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8
-                                            Text { text: settingsView.selMonitor || "Auto (Primary Monitor)"; color: win.textPrimary; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                                            Text { text: settingsView.labelFor(studio.availableMonitors, settingsView.selMonitor, settingsView.selMonitor || "Auto (Primary Monitor)"); color: win.textPrimary; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
                                             VectorIcon { name: "chev_down"; iconColor: win.textMuted; implicitWidth: 12; implicitHeight: 12 }
                                         }
                                         MouseArea { id: monMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (monPop.opened) monPop.close(); else monPop.open() }
@@ -1074,7 +1082,7 @@ ApplicationWindow {
                                         border.color: micPop.opened ? win.accent : win.borderSubtle
                                         RowLayout {
                                             anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8
-                                            Text { text: settingsView.selMic === "screen_studio_mic" ? "Screen Studio Mic (Filtered)" : settingsView.selMic; color: win.textPrimary; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                                            Text { text: settingsView.labelFor(studio.availableMics, settingsView.selMic, settingsView.selMic); color: win.textPrimary; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
                                             VectorIcon { name: "chev_down"; iconColor: win.textMuted; implicitWidth: 12; implicitHeight: 12 }
                                         }
                                         MouseArea { id: micMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (micPop.opened) micPop.close(); else micPop.open() }
@@ -1129,7 +1137,7 @@ ApplicationWindow {
                                         border.color: wcmPop.opened ? win.accent : win.borderSubtle
                                         RowLayout {
                                             anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8
-                                            Text { text: settingsView.selWebcam; color: win.textPrimary; font.pixelSize: 11; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                                            Text { text: settingsView.labelFor(studio.availableWebcams, settingsView.selWebcam, settingsView.selWebcam); color: win.textPrimary; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
                                             VectorIcon { name: "chev_down"; iconColor: win.textMuted; implicitWidth: 12; implicitHeight: 12 }
                                         }
                                         MouseArea { id: wcmMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (wcmPop.opened) wcmPop.close(); else wcmPop.open() }
