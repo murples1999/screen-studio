@@ -3037,20 +3037,74 @@ ApplicationWindow {
         }
     }
 
-    // ==================== TOAST BANNER ====================
-    Rectangle {
-        visible: win.toastMsg.length > 0 || win.lastExportPath.length > 0
-        anchors.bottom: parent.bottom; anchors.right: parent.right; anchors.margins: 22
-        radius: 10; color: win.toastError ? win.dangerSoft : win.bgPanel
-        border.color: win.toastError ? win.danger : win.accent; border.width: 1
-        implicitWidth: toastRow.implicitWidth + 24; implicitHeight: 42
+    // ==================== TOP-CENTER TOAST BANNER (ALWAYS ON TOP) ====================
+    Item {
+        id: toastWrap
+        readonly property bool shown: win.toastMsg.length > 0 || win.lastExportPath.length > 0
+        visible: opacity > 0.01
+        opacity: shown ? 1.0 : 0.0
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: shown ? 74 : 60
+        z: 500
+        implicitWidth: Math.min(parent.width - 48, Math.max(280, toastRow.implicitWidth + 40))
+        implicitHeight: 52
 
-        RowLayout {
-            id: toastRow; anchors.centerIn: parent; spacing: 10
-            Text { text: win.toastMsg.length > 0 ? win.toastMsg : "Export ready"; color: win.textPrimary; font.pixelSize: 12 }
-            StudioButton { visible: win.lastExportPath.length > 0; text: "Open Folder"; implicitHeight: 26; fontSize: 11; active: true; onClicked: studio.openFolder(win.lastExportPath) }
-            StudioButton { visible: win.lastExportPath.length > 0; text: "Copy Path"; implicitHeight: 26; fontSize: 11; onClicked: studio.copyText(win.lastExportPath) }
-            VectorIcon { name: "close"; iconColor: win.textMuted; implicitWidth: 12; implicitHeight: 12; MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: { win.toastMsg = ""; win.lastExportPath = "" } } }
+        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
+        Behavior on y { NumberAnimation { duration: 200; easing.type: Easing.OutCubic } }
+
+        // Soft elevation halo so the toast stands out cleanly over video & cards
+        Rectangle {
+            anchors.fill: parent; anchors.margins: -4; radius: 18
+            color: "#66000000"
+        }
+
+        Rectangle {
+            anchors.fill: parent; radius: 14
+            color: win.toastError ? win.dangerSoft : win.bgPanel
+            border.color: win.toastError ? win.danger : win.accent
+            border.width: 1.5
+
+            RowLayout {
+                id: toastRow
+                anchors.centerIn: parent
+                spacing: 12
+
+                // Status dot
+                Rectangle {
+                    width: 10; height: 10; radius: 5
+                    color: win.toastError ? win.danger : win.accent
+                }
+
+                Text {
+                    text: win.toastMsg.length > 0 ? win.toastMsg : "Export ready"
+                    color: win.textPrimary
+                    font.family: win.uiFont
+                    font.pixelSize: 13
+                    font.bold: true
+                }
+
+                StudioButton {
+                    visible: win.lastExportPath.length > 0
+                    text: "Open Folder"; implicitHeight: 30; fontSize: 12; variant: "primary"
+                    onClicked: studio.openFolder(win.lastExportPath)
+                }
+
+                StudioButton {
+                    visible: win.lastExportPath.length > 0
+                    text: "Copy Path"; implicitHeight: 30; fontSize: 12
+                    onClicked: studio.copyText(win.lastExportPath)
+                }
+
+                Rectangle {
+                    width: 26; height: 26; radius: 13
+                    color: tCloseMa.containsMouse ? win.bgCardHover : "transparent"
+                    VectorIcon { anchors.centerIn: parent; name: "close"; iconColor: tCloseMa.containsMouse ? win.textPrimary : win.textMuted; implicitWidth: 12; implicitHeight: 12 }
+                    MouseArea {
+                        id: tCloseMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                        onClicked: { win.toastMsg = ""; win.lastExportPath = "" }
+                    }
+                }
+            }
         }
     }
 
