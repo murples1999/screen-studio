@@ -1127,10 +1127,10 @@ ApplicationWindow {
                                     StudioSwitch { id: swCam; checked: true; onToggled: function(v) { checked = v } }
                                 }
 
-                                // Webcam picker
+                                // Physical webcam picker (metadata & virtual loopback outputs filtered out)
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 10
-                                    Text { text: "Camera"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Text { text: "Physical Cam"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 84 }
                                     Rectangle {
                                         Layout.fillWidth: true; implicitHeight: 32; radius: 8
                                         color: wcmMa.containsMouse ? win.bgCardHover : win.bgCard
@@ -1177,8 +1177,17 @@ ApplicationWindow {
                                 }
 
                                 RowLayout {
-                                    Layout.fillWidth: true
-                                    Text { text: "Shared Camera Broker (v4l2loopback for Discord)"; color: win.textMuted; font.pixelSize: 11; Layout.fillWidth: true }
+                                    Layout.fillWidth: true; spacing: 8
+                                    ColumnLayout {
+                                        Layout.fillWidth: true; spacing: 2
+                                        Text { text: "Shared Camera Broker (v4l2loopback)"; color: win.textPrimary; font.pixelSize: 12 }
+                                        Text {
+                                            text: swCamShare.checked
+                                                ? "Splits physical cam → Discord (video10) & Recorder (video11)"
+                                                : "Records directly from the selected physical webcam"
+                                            color: win.textMuted; font.pixelSize: 10
+                                        }
+                                    }
                                     StudioSwitch { id: swCamShare; checked: false; onToggled: function(v) { checked = v } }
                                 }
                             }

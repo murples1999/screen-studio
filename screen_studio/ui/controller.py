@@ -872,24 +872,28 @@ class StudioController(QObject):
                         seen_dev_targets.add(str(real))
                         name_p = pathlib.Path("/sys/class/video4linux") / real.name / "name"
                         friendly = name_p.read_text().strip() if name_p.exists() else p.name
-                        # Clean redundant vendor prefix if duplicated (e.g. "Brio 101: Brio 101" -> "Brio 101")
                         if ":" in friendly:
                             lhs, rhs = [x.strip() for x in friendly.split(":", 1)]
                             friendly = rhs if rhs.lower().startswith(lhs.lower()[:6]) else friendly
                         webcams.append({"id": str(p), "label": f"{friendly} ({real.name})"})
                     except OSError:
                         pass
-            for p in sorted(pathlib.Path("/dev").glob("video*")):
-                if str(p) in seen_dev_targets:
-                    continue
-                name_p = pathlib.Path("/sys/class/video4linux") / p.name / "name"
-                if not name_p.exists():
-                    continue
-                lbl = name_p.read_text().strip()
-                if not lbl:
-                    continue
-                # Skip secondary V4L2 metadata nodes (usually odd index right after a physical USB camera)
-                webcams.append({"id": str(p), "label": f"{lbl} ({p.name})"})
+            # Only fall back to /dev/video* if no /dev/v4l/by-id physical cameras were found (skipping loopback & metadata nodes)
+            if not webcams:
+                for p in sorted(pathlib.Path("/dev").glob("video*")):
+                    if str(p) in seen_dev_targets:
+                        continue
+                    sys_dir = pathlib.Path("/sys/class/video4linux") / p.name
+                    name_p = sys_dir / "name"
+                    idx_p = sys_dir / "index"
+                    if not name_p.exists():
+                        continue
+                    if idx_p.exists() and idx_p.read_text().strip() != "0":
+                        continue
+                    lbl = name_p.read_text().strip()
+                    if not lbl or "shared-" in lbl.lower() or "loopback" in lbl.lower():
+                        continue
+                    webcams.append({"id": str(p), "label": f"{lbl} ({p.name})"})
 
             svc_defs = [
                 ("screen-studio-replay.service", "Replay Buffer"),
