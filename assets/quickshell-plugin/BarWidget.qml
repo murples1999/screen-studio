@@ -6,7 +6,7 @@ import qs.Ui as Ui
 
 Ui.BarWidget {
   id: root
-  moduleName: "jeff.recording"
+  moduleName: "screen-studio.recording"
   property bool controlsRevealed: false
   readonly property bool controlActive: recording || mode === "checking" || menuOpen || actionProc.running
   property string mode: "checking"
@@ -32,7 +32,7 @@ Ui.BarWidget {
   function act(action) {
     if (!canAct && action !== "open-studio") return
     menuOpen = false
-    actionProc.command = ["bash", "-lc", "exec \"$HOME/.local/bin/jeff-gsr\" \"$1\"", "--", action]
+    actionProc.command = ["bash", "-lc", "exec \"$HOME/.local/bin/screen-studio-cli\" \"$1\"", "--", action]
     actionProc.running = true
   }
   Process { id: actionProc; onExited: root.refresh() }
@@ -475,7 +475,7 @@ Ui.BarWidget {
   }
 
   IpcHandler {
-    target: "jeff.recording"
+    target: "screen-studio.recording"
     function status(): string {
       return JSON.stringify({mode: root.mode, recording: root.recording, visible: root.visible,
         pids: root.recorderPids, replayEnabled:root.replayEnabled, managed:root.managed, menuOpen:root.menuOpen, busy:actionProc.running, tooltip: root.detailText, color: root.dotColor.toString()})

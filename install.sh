@@ -8,7 +8,7 @@ set -euo pipefail
 REPO_URL="https://github.com/murples1999/screen-studio.git"
 DEFAULT_INSTALL_DIR="${HOME}/.local/share/screen-studio"
 BIN_DIR="${HOME}/.local/bin"
-CONFIG_DIR="${HOME}/.config/jeff-gsr"
+CONFIG_DIR="${HOME}/.config/screen-studio"
 SYSTEMD_DIR="${HOME}/.config/systemd/user"
 ICON_DIR="${HOME}/.local/share/icons"
 APP_DIR="${HOME}/.local/share/applications"
@@ -80,25 +80,25 @@ export PYTHONPATH="${INSTALL_DIR}\${PYTHONPATH:+:\$PYTHONPATH}"
 exec "${INSTALL_DIR}/.venv/bin/python3" -m screen_studio.mcp_server "\$@"
 EOF
 
-cat > "${BIN_DIR}/jeff-gsr" <<EOF
+cat > "${BIN_DIR}/screen-studio-cli" <<EOF
 #!/usr/bin/env bash
 export PYTHONPATH="${INSTALL_DIR}\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -m screen_studio.cli "\$@"
 EOF
 
-cat > "${BIN_DIR}/jeff-gsr-webcam" <<EOF
+cat > "${BIN_DIR}/screen-studio-webcam" <<EOF
 #!/usr/bin/env bash
 export PYTHONPATH="${INSTALL_DIR}\${PYTHONPATH:+:\$PYTHONPATH}"
 exec "${INSTALL_DIR}/.venv/bin/python3" -m screen_studio.webcam_daemon "\$@"
 EOF
 
-cat > "${BIN_DIR}/jeff-gsr-audio-ring" <<EOF
+cat > "${BIN_DIR}/screen-studio-audio-ring" <<EOF
 #!/usr/bin/env bash
 export PYTHONPATH="${INSTALL_DIR}\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -m screen_studio.audio_ring_daemon "\$@"
 EOF
 
-cat > "${BIN_DIR}/jeff-camera-broker" <<EOF
+cat > "${BIN_DIR}/screen-studio-camera-broker" <<EOF
 #!/usr/bin/env bash
 export PYTHONPATH="${INSTALL_DIR}\${PYTHONPATH:+:\$PYTHONPATH}"
 exec /usr/bin/python3 -m screen_studio.camera_broker "\$@"
@@ -107,10 +107,10 @@ EOF
 chmod +x \
     "${BIN_DIR}/screen-studio" \
     "${BIN_DIR}/screen-studio-mcp" \
-    "${BIN_DIR}/jeff-gsr" \
-    "${BIN_DIR}/jeff-gsr-webcam" \
-    "${BIN_DIR}/jeff-gsr-audio-ring" \
-    "${BIN_DIR}/jeff-camera-broker"
+    "${BIN_DIR}/screen-studio-cli" \
+    "${BIN_DIR}/screen-studio-webcam" \
+    "${BIN_DIR}/screen-studio-audio-ring" \
+    "${BIN_DIR}/screen-studio-camera-broker"
 
 # 5. Install Icon & Desktop Entry
 echo "→ Installing desktop launcher and SVG icon..."
@@ -169,21 +169,21 @@ echo "→ Installing systemd user services..."
 mkdir -p "${SYSTEMD_DIR}"
 cp "${INSTALL_DIR}/assets/systemd/"*.service "${SYSTEMD_DIR}/"
 systemctl --user daemon-reload
-systemctl --user enable --now jeff-gsr-replay.service jeff-gsr-audio-ring.service || true
+systemctl --user enable --now screen-studio-replay.service screen-studio-audio-ring.service || true
 
 if [[ -e /dev/video0 ]]; then
-    systemctl --user enable --now jeff-gsr-webcam.service || true
+    systemctl --user enable --now screen-studio-webcam.service || true
 fi
 
 # Optional: set up DeepFilterNet + RNNoise virtual mic if both LADSPA plugins exist
 if [[ -f /usr/lib/ladspa/libdeep_filter_ladspa.so && -f /usr/lib/ladspa/librnnoise_ladspa.so && ! -f "${CONFIG_DIR}/recording-mic.conf" ]]; then
     RAW_MIC="$(pactl get-default-source 2>/dev/null || true)"
-    if [[ -n "${RAW_MIC}" && "${RAW_MIC}" != "jeff_recording_mic" ]]; then
+    if [[ -n "${RAW_MIC}" && "${RAW_MIC}" != "screen_studio_mic" ]]; then
         echo "→ Configuring DeepFilterNet + RNNoise virtual mic for ${RAW_MIC}..."
         sed "s|__TARGET_MIC_NODE__|${RAW_MIC}|g" \
             "${INSTALL_DIR}/assets/pipewire/recording-mic.conf.template" \
             > "${CONFIG_DIR}/recording-mic.conf"
-        systemctl --user enable --now jeff-recording-mic.service || true
+        systemctl --user enable --now screen-studio-mic.service || true
     fi
 fi
 

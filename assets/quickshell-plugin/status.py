@@ -7,7 +7,7 @@ from pathlib import Path
 
 def collect():
     uid = os.getuid()
-    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{uid}")) / "jeff-gsr"
+    runtime = Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{uid}")) / "screen-studio"
     try:
         state = json.loads((runtime / "state.json").read_text())
     except (OSError, ValueError):
@@ -17,7 +17,7 @@ def collect():
     except (OSError, ValueError):
         intent = {}
     try:
-        cfg = json.loads((Path.home() / ".config/jeff-gsr/settings.json").read_text())
+        cfg = json.loads((Path.home() / ".config/screen-studio/settings.json").read_text())
     except (OSError, ValueError):
         cfg = {}
 

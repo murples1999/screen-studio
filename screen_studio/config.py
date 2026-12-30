@@ -8,11 +8,11 @@ import stat
 import uuid
 from typing import Any
 
-CONFIG_PATH = pathlib.Path.home() / ".config/jeff-gsr/settings.json"
-RUNTIME_DIR = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "jeff-gsr"
-SHM_SCREEN_DIR = pathlib.Path("/dev/shm/jeff-gsr-ring")
-SHM_WEBCAM_DIR = pathlib.Path("/dev/shm/jeff-gsr-webcam-ring")
-SHM_AUDIO_DIR = pathlib.Path("/dev/shm/jeff-gsr-audio-ring")
+CONFIG_PATH = pathlib.Path.home() / ".config/screen-studio/settings.json"
+RUNTIME_DIR = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "screen-studio"
+SHM_SCREEN_DIR = pathlib.Path("/dev/shm/screen-studio-ring")
+SHM_WEBCAM_DIR = pathlib.Path("/dev/shm/screen-studio-webcam-ring")
+SHM_AUDIO_DIR = pathlib.Path("/dev/shm/screen-studio-audio-ring")
 
 DEFAULT_AUDIO_APPS = [
     {"id": "discord", "label": "Discord", "app": "WEBRTC VoiceEngine"},
@@ -35,7 +35,7 @@ DEFAULTS: dict[str, Any] = {
     "monitor": "",
     "monitor_model": "",
     "monitor_serial": "",
-    "microphone": "jeff_recording_mic",
+    "microphone": "screen_studio_mic",
     "discord_application": "WEBRTC VoiceEngine",
     "audio_apps": DEFAULT_AUDIO_APPS,
     "mic_vad_threshold": 85,

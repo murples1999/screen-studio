@@ -81,9 +81,9 @@ cd screen-studio
 The installer will:
 1. Install Arch/Omarchy system dependencies (`pyside6`, `qt6-multimedia`, `ffmpeg`, `gpu-screen-recorder`, `pipewire`, `libnotify`, `noise-suppression-for-voice`).
 2. Create an isolated `.venv` (inheriting system Qt6/PySide6) and install Python dependencies from [`requirements.txt`](requirements.txt).
-3. Install executables (`screen-studio`, `jeff-gsr`, `screen-studio-mcp`, and background daemons) into `~/.local/bin/`.
+3. Install executables (`screen-studio`, `screen-studio-cli`, `screen-studio-mcp`, and background daemons) into `~/.local/bin/`.
 4. Install the `.desktop` launcher, SVG icon, **Omarchy Quickshell bar widget**, and systemd user services.
-5. Generate an initial `~/.config/jeff-gsr/settings.json` using your detected Hyprland monitor and default PipeWire microphone (never overwriting an existing config).
+5. Generate an initial `~/.config/screen-studio/settings.json` using your detected Hyprland monitor and default PipeWire microphone (never overwriting an existing config).
 
 ---
 
@@ -116,13 +116,13 @@ Add your preferred clipping hotkeys to `~/.config/hypr/bindings.conf` (or `~/.co
 
 ```ini
 # Quick Clip (last 60s)
-bindd = SUPER, Next, Save 60s quick clip, exec, ~/.local/bin/jeff-gsr clip-quick
+bindd = SUPER, Next, Save 60s quick clip, exec, ~/.local/bin/screen-studio-cli clip-quick
 # Extended Clip (last 5m)
-bindd = SUPER SHIFT, Next, Save 5m extended clip, exec, ~/.local/bin/jeff-gsr clip-extended
+bindd = SUPER SHIFT, Next, Save 5m extended clip, exec, ~/.local/bin/screen-studio-cli clip-extended
 # Retro + Continue Recording (2m lookback + continue)
-bindd = SUPER, Prior, Start/stop retro highlight recording, exec, ~/.local/bin/jeff-gsr highlight
+bindd = SUPER, Prior, Start/stop retro highlight recording, exec, ~/.local/bin/screen-studio-cli highlight
 # Drop Timeline Bookmark
-bindd = SUPER, B, Drop recording bookmark, exec, ~/.local/bin/jeff-gsr bookmark
+bindd = SUPER, B, Drop recording bookmark, exec, ~/.local/bin/screen-studio-cli bookmark
 # Open Screen Studio
 bindd = SUPER SHIFT, R, Open Screen Studio, exec, ~/.local/bin/screen-studio
 ```
@@ -144,11 +144,11 @@ To eliminate keyboard clicks, desk thumps, and background noise for both recordi
    ```bash
    pactl list short sources
    ```
-3. Copy [`assets/pipewire/recording-mic.conf.template`](assets/pipewire/recording-mic.conf.template) to `~/.config/jeff-gsr/recording-mic.conf`, replace `__TARGET_MIC_NODE__` with your mic node name, and enable the service:
+3. Copy [`assets/pipewire/recording-mic.conf.template`](assets/pipewire/recording-mic.conf.template) to `~/.config/screen-studio/recording-mic.conf`, replace `__TARGET_MIC_NODE__` with your mic node name, and enable the service:
    ```bash
-   systemctl --user enable --now jeff-recording-mic.service
+   systemctl --user enable --now screen-studio-mic.service
    ```
-4. Set `"microphone": "jeff_recording_mic"` in `~/.config/jeff-gsr/settings.json` (and optionally set it as your system default mic via `pactl set-default-source jeff_recording_mic`).
+4. Set `"microphone": "screen_studio_mic"` in `~/.config/screen-studio/settings.json` (and optionally set it as your system default mic via `pactl set-default-source screen_studio_mic`).
 
 ### 4. Optional: Shared Webcam (Use Webcam in Discord + Recorder Simultaneously)
 
@@ -162,7 +162,7 @@ Linux V4L2 normally allows only one app to read `/dev/video0` at a time. To use 
    sudo tee /etc/modules-load.d/v4l2loopback.conf <<< "v4l2loopback"
    sudo modprobe v4l2loopback
    ```
-2. Find your stable webcam path under `/dev/v4l/by-id/` and set it in `~/.config/jeff-gsr/settings.json`:
+2. Find your stable webcam path under `/dev/v4l/by-id/` and set it in `~/.config/screen-studio/settings.json`:
    ```json
    "webcam": {
      "enabled": true,
@@ -175,7 +175,7 @@ Linux V4L2 normally allows only one app to read `/dev/video0` at a time. To use 
    ```
 3. Enable the low-CPU camera broker:
    ```bash
-   systemctl --user enable --now jeff-camera-broker.service jeff-gsr-webcam.service
+   systemctl --user enable --now screen-studio-camera-broker.service screen-studio-webcam.service
    ```
 
 ---

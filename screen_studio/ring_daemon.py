@@ -2,7 +2,7 @@
 
 Architecture:
   gpu-screen-recorder (KMS/NVENC HEVC + 4 AAC tracks)
-    -> named FIFO pipe (/dev/shm/jeff-gsr-ring/run_<id>/pipe.mkv)
+    -> named FIFO pipe (/dev/shm/screen-studio-ring/run_<id>/pipe.mkv)
     -> ffmpeg -c copy -f segment (5s keyframe-aligned MKV chunks in RAM)
 
 Operations:
@@ -160,7 +160,7 @@ def configured_audio_tracks(cfg: dict[str, Any]) -> list[dict[str, Any]]:
 
 def build_gsr_command(cfg: dict[str, Any], monitor: str, pipe_path: pathlib.Path) -> list[str]:
     mic = "device:" + cfg["microphone"]
-    all_apps = "app-inverse:__jeff_gsr_unused_exclusion__"
+    all_apps = "app-inverse:__screen_studio_unused_exclusion__"
 
     codec = cfg.get("codec", "hevc")
     bm = cfg.get("bitrate_mode", "qp")

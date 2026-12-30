@@ -67,7 +67,7 @@ context.modules = [
                 outputs = [ "copyL:Out" "copyR:Out" ]
             }
             capture.props = {
-                node.name = capture.jeff_recording_mic
+                node.name = capture.screen_studio_mic
                 target.object = "__TARGET_MIC_NODE__"
                 node.passive = true
                 node.dont-fallback = true
@@ -77,7 +77,7 @@ context.modules = [
                 audio.position = [ MONO ]
             }
             playback.props = {
-                node.name = jeff_recording_mic
+                node.name = screen_studio_mic
                 node.description = "Screen Studio Mic (DeepFilterNet + Gate)"
                 media.class = Audio/Source
                 node.virtual = true

@@ -1,7 +1,7 @@
 """RAM-backed 5-second webcam ring daemon with automatic clip & recording pairing.
 
-- Buffers 1080p30 H.264 NVENC webcam segments in /dev/shm/jeff-gsr-webcam-ring/ (zero HDD wear).
-- Watches /run/user/<uid>/jeff-gsr/state.json for clip & recording requests.
+- Buffers 1080p30 H.264 NVENC webcam segments in /dev/shm/screen-studio-webcam-ring/ (zero HDD wear).
+- Watches /run/user/<uid>/screen-studio/state.json for clip & recording requests.
 - Exports matching webcam clips to HDD/Webcams/<clip_id>_webcam.mkv and updates <clip_id>.clip.json
   with exact webcam_file and webcam_sync_offset_seconds for instant auto-pairing in Studio Hub.
 - Eliminates the boot-time 30s Discord race by waiting cleanly while camera_broker switches to camera.
@@ -230,7 +230,7 @@ class WebcamRing:
             input_fmt = "yuv420p"
         fps = str(self.settings.get("fps", 30))
         size = self.settings.get("size", "1920x1080")
-        mic_src = str(self.cfg.get("mic_source") or "jeff_recording_mic")
+        mic_src = str(self.cfg.get("microphone") or "screen_studio_mic")
         return [
             "/usr/bin/ffmpeg",
             "-hide_banner",

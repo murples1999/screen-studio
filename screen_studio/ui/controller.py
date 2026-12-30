@@ -109,7 +109,7 @@ class StudioController(QObject):
             pass
         if THEME_STATE_DIR.is_dir():
             paths_to_watch.append(str(THEME_STATE_DIR))
-        runtime_state = pathlib.Path(f"/run/user/{os.getuid()}/jeff-gsr") if hasattr(os, "getuid") else None
+        runtime_state = pathlib.Path(os.environ.get("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")) / "screen-studio" if hasattr(os, "getuid") else None
         if runtime_state and runtime_state.is_dir():
             paths_to_watch.append(str(runtime_state))
         if paths_to_watch:
@@ -124,7 +124,7 @@ class StudioController(QObject):
                 self._theme_fp = fp
                 self._theme = load_omarchy_theme()
                 self.themeChanged.emit()
-        elif "jeff-gsr" in path:
+        elif "screen-studio" in path:
             self.refreshCaptureStatus()
 
     def _on_fs_file_changed(self, path: str) -> None:
@@ -781,13 +781,13 @@ class StudioController(QObject):
             self._settings = cfg
             self.settingsChanged.emit()
             if att_changed:
-                mic_conf = pathlib.Path.home() / ".config/jeff-gsr/recording-mic.conf"
+                mic_conf = pathlib.Path.home() / ".config/screen-studio/recording-mic.conf"
                 if mic_conf.exists():
                     db = max(6, min(100, int(cfg.get("mic_attenuation_db", 100))))
                     text = mic_conf.read_text()
                     text = re.sub(r'"Attenuation Limit \(dB\)"\s*=\s*[0-9.]+', f'"Attenuation Limit (dB)" = {db}', text)
                     mic_conf.write_text(text)
-                    subprocess.run(["/usr/bin/systemctl", "--user", "restart", "jeff-recording-mic.service"], check=False, timeout=5)
+                    subprocess.run(["/usr/bin/systemctl", "--user", "restart", "screen-studio-mic.service"], check=False, timeout=5)
             if daemon_alive():
                 run_action("reload-config")
             self.toastMessage.emit("Settings saved", False)

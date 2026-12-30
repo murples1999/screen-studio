@@ -1,4 +1,4 @@
-"""CLI controller for Screen Studio (drop-in replacement for ~/.local/bin/jeff-gsr)."""
+"""CLI controller for Screen Studio (installed at ~/.local/bin/screen-studio-cli)."""
 from __future__ import annotations
 
 import fcntl
@@ -106,7 +106,7 @@ def start_daemon() -> None:
             tail = log_path.read_text(errors="replace")[-600:]
             raise RuntimeError(f"Ring daemon exited ({proc.returncode}): {tail}")
         time.sleep(0.1)
-    raise RuntimeError("Ring daemon startup timed out; check /run/user/1000/jeff-gsr/ring-daemon.log.")
+    raise RuntimeError(f"Ring daemon startup timed out; check {RUNTIME_DIR}/ring-daemon.log.")
 
 
 def stop_daemon() -> None:

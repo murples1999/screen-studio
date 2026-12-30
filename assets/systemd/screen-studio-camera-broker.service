@@ -5,7 +5,7 @@ PartOf=graphical-session.target
 
 [Service]
 Type=simple
-ExecStart=%h/.local/bin/jeff-camera-broker
+ExecStart=%h/.local/bin/screen-studio-camera-broker
 Restart=on-failure
 RestartSec=5
 KillMode=mixed
