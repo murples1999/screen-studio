@@ -882,9 +882,9 @@ ApplicationWindow {
                 ColumnLayout {
                     id: setPageCol
                     anchors.horizontalCenter: parent.horizontalCenter
-                    anchors.top: parent.top; anchors.topMargin: 24
-                    width: Math.min(parent.width - 48, 1180)
-                    spacing: 18
+                    anchors.top: parent.top; anchors.topMargin: 28
+                    width: Math.min(parent.width - 56, 1180)
+                    spacing: 20
 
                     // Header row
                     RowLayout {
@@ -930,20 +930,20 @@ ApplicationWindow {
                     GridLayout {
                         Layout.fillWidth: true
                         columns: setPageCol.width >= 820 ? 2 : 1
-                        rowSpacing: 16; columnSpacing: 16
+                        rowSpacing: 20; columnSpacing: 20
 
                         // ---- CARD 1: CLIP & BUFFER TIMING ----
                         Rectangle {
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                            implicitHeight: cTim.implicitHeight + 36
+                            implicitHeight: cTim.implicitHeight + 44
                             radius: 14; color: win.bgPanel; border.color: win.borderSubtle; border.width: 1
 
                             ColumnLayout {
-                                id: cTim; anchors.fill: parent; anchors.margins: 18; spacing: 12
+                                id: cTim; anchors.fill: parent; anchors.margins: 22; spacing: 14
                                 Text { text: "Clip & Buffer Timing"; color: win.accent; font.pixelSize: 14; font.bold: true }
 
                                 GridLayout {
-                                    columns: 2; Layout.fillWidth: true; rowSpacing: 10; columnSpacing: 12
+                                    columns: 2; Layout.fillWidth: true; rowSpacing: 12; columnSpacing: 14
                                     Text { text: "Quick Clip Duration"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
                                     StudioStepper { id: spQuick; from: 15; to: 300; stepSize: 15; value: 60 }
                                     Text { text: "Extended Clip Duration"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
@@ -966,17 +966,17 @@ ApplicationWindow {
                         // ---- CARD 2: CAPTURE QUALITY & STORAGE ----
                         Rectangle {
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                            implicitHeight: cQual.implicitHeight + 36
+                            implicitHeight: cQual.implicitHeight + 44
                             radius: 14; color: win.bgPanel; border.color: win.borderSubtle; border.width: 1
 
                             ColumnLayout {
-                                id: cQual; anchors.fill: parent; anchors.margins: 18; spacing: 12
+                                id: cQual; anchors.fill: parent; anchors.margins: 22; spacing: 14
                                 Text { text: "Capture Quality & Storage"; color: win.accent; font.pixelSize: 14; font.bold: true }
 
                                 // Monitor selector dropdown
                                 RowLayout {
-                                    Layout.fillWidth: true; spacing: 10
-                                    Text { text: "Monitor"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Layout.fillWidth: true; spacing: 12
+                                    Text { text: "Monitor"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 86 }
                                     Rectangle {
                                         Layout.fillWidth: true; implicitHeight: 32; radius: 8
                                         color: monMa.containsMouse ? win.bgCardHover : win.bgCard
@@ -1011,7 +1011,7 @@ ApplicationWindow {
                                 // FPS & Codec
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
-                                    Text { text: "FPS"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Text { text: "FPS"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 86 }
                                     Repeater {
                                         model: [30, 60, 120]
                                         delegate: StudioButton { text: modelData + " fps"; implicitHeight: 28; fontSize: 11; active: settingsView.selFps === modelData; onClicked: settingsView.selFps = modelData }
@@ -1026,7 +1026,7 @@ ApplicationWindow {
                                 // Quality
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
-                                    Text { text: "Quality"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Text { text: "Quality"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 86 }
                                     Repeater {
                                         model: [{id: "medium", label: "Medium"}, {id: "high", label: "High"}, {id: "very_high", label: "Very High"}]
                                         delegate: StudioButton { text: modelData.label; implicitHeight: 28; fontSize: 11; active: settingsView.selQuality === modelData.id; onClicked: settingsView.selQuality = modelData.id }
@@ -1038,7 +1038,7 @@ ApplicationWindow {
                                 // Storage Root
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
-                                    Text { text: "Storage"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Text { text: "Storage"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 86 }
                                     TextField {
                                         id: fldStorageRoot; Layout.fillWidth: true; implicitHeight: 32; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11
                                         enabled: !(studio.settings.disk_uuid && String(studio.settings.disk_uuid).length > 0)
@@ -1065,17 +1065,17 @@ ApplicationWindow {
                         // ---- CARD 3: MICROPHONE & WEBCAM ----
                         Rectangle {
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                            implicitHeight: cDev.implicitHeight + 36
+                            implicitHeight: cDev.implicitHeight + 44
                             radius: 14; color: win.bgPanel; border.color: win.borderSubtle; border.width: 1
 
                             ColumnLayout {
-                                id: cDev; anchors.fill: parent; anchors.margins: 18; spacing: 12
+                                id: cDev; anchors.fill: parent; anchors.margins: 22; spacing: 14
                                 Text { text: "Microphone & Webcam"; color: win.accent; font.pixelSize: 14; font.bold: true }
 
                                 // Mic picker
                                 RowLayout {
-                                    Layout.fillWidth: true; spacing: 10
-                                    Text { text: "Mic"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Layout.fillWidth: true; spacing: 12
+                                    Text { text: "Microphone"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 86 }
                                     Rectangle {
                                         Layout.fillWidth: true; implicitHeight: 32; radius: 8
                                         color: micMa.containsMouse ? win.bgCardHover : win.bgCard
@@ -1129,8 +1129,8 @@ ApplicationWindow {
 
                                 // Physical webcam picker (metadata & virtual loopback outputs filtered out)
                                 RowLayout {
-                                    Layout.fillWidth: true; spacing: 10
-                                    Text { text: "Physical Cam"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 84 }
+                                    Layout.fillWidth: true; spacing: 12
+                                    Text { text: "Physical Cam"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 86 }
                                     Rectangle {
                                         Layout.fillWidth: true; implicitHeight: 32; radius: 8
                                         color: wcmMa.containsMouse ? win.bgCardHover : win.bgCard
@@ -1164,31 +1164,44 @@ ApplicationWindow {
 
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
-                                    Text { text: "Cam Mode"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Text { text: "Cam Mode"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 86 }
                                     Repeater {
                                         model: ["1920x1080", "1280x720"]
-                                        delegate: StudioButton { text: modelData; implicitHeight: 26; fontSize: 11; active: settingsView.selWcSize === modelData; onClicked: settingsView.selWcSize = modelData }
+                                        delegate: StudioButton { text: modelData; implicitHeight: 28; fontSize: 11; active: settingsView.selWcSize === modelData; onClicked: settingsView.selWcSize = modelData }
                                     }
                                     Item { Layout.fillWidth: true }
                                     Repeater {
                                         model: [30, 60]
-                                        delegate: StudioButton { text: modelData + "fps"; implicitHeight: 26; fontSize: 11; active: settingsView.selWcFps === modelData; onClicked: settingsView.selWcFps = modelData }
+                                        delegate: StudioButton { text: modelData + " fps"; implicitHeight: 28; fontSize: 11; active: settingsView.selWcFps === modelData; onClicked: settingsView.selWcFps = modelData }
                                     }
                                 }
 
-                                RowLayout {
-                                    Layout.fillWidth: true; spacing: 8
-                                    ColumnLayout {
-                                        Layout.fillWidth: true; spacing: 2
-                                        Text { text: "Shared Camera Broker (v4l2loopback)"; color: win.textPrimary; font.pixelSize: 12 }
-                                        Text {
-                                            text: swCamShare.checked
-                                                ? "Splits physical cam → Discord (video10) & Recorder (video11)"
-                                                : "Records directly from the selected physical webcam"
-                                            color: win.textMuted; font.pixelSize: 10
+                                // Shared Camera Broker sub-card for clear spacing & hierarchy
+                                Rectangle {
+                                    Layout.fillWidth: true; Layout.topMargin: 2
+                                    implicitHeight: brokerRow.implicitHeight + 24
+                                    radius: 10; color: win.bgCard; border.color: win.borderSubtle; border.width: 1
+
+                                    RowLayout {
+                                        id: brokerRow; anchors.fill: parent; anchors.margins: 12; spacing: 12
+                                        ColumnLayout {
+                                            Layout.fillWidth: true; spacing: 4
+                                            Text { text: "Shared Camera Broker (v4l2loopback)"; color: win.textPrimary; font.pixelSize: 12; font.bold: true }
+                                            Text {
+                                                Layout.fillWidth: true; wrapMode: Text.WordWrap
+                                                text: {
+                                                    var wc = (studio.settings || {}).webcam || {}
+                                                    var dDev = String(wc.discord_device || "/dev/video10").replace("/dev/", "")
+                                                    var rDev = String(wc.recording_device || "/dev/video11").replace("/dev/", "")
+                                                    return swCamShare.checked
+                                                        ? ("Splits physical cam → Discord (" + dDev + ") & Recorder (" + rDev + ")")
+                                                        : "Records directly from the selected physical webcam"
+                                                }
+                                                color: win.textMuted; font.pixelSize: 11
+                                            }
                                         }
+                                        StudioSwitch { id: swCamShare; checked: false; onToggled: function(v) { checked = v } }
                                     }
-                                    StudioSwitch { id: swCamShare; checked: false; onToggled: function(v) { checked = v } }
                                 }
                             }
                         }
@@ -1196,18 +1209,18 @@ ApplicationWindow {
                         // ---- CARD 4: HYPRLAND HOTKEYS ----
                         Rectangle {
                             Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
-                            implicitHeight: cHk.implicitHeight + 36
+                            implicitHeight: cHk.implicitHeight + 44
                             radius: 14; color: win.bgPanel; border.color: win.borderSubtle; border.width: 1
 
                             ColumnLayout {
-                                id: cHk; anchors.fill: parent; anchors.margins: 18; spacing: 10
+                                id: cHk; anchors.fill: parent; anchors.margins: 22; spacing: 14
 
                                 RowLayout {
                                     Layout.fillWidth: true
                                     Text { text: "Hyprland Hotkeys"; color: win.accent; font.pixelSize: 14; font.bold: true }
                                     Item { Layout.fillWidth: true }
                                     StudioButton {
-                                        text: "Apply Hotkeys"; implicitHeight: 26; fontSize: 11; active: true
+                                        text: "Apply Hotkeys"; implicitHeight: 28; fontSize: 11; active: true
                                         onClicked: {
                                             studio.saveHotkeys(JSON.stringify({
                                                 clip_quick: hkQuick.text.trim(),
@@ -1224,31 +1237,31 @@ ApplicationWindow {
                                 }
 
                                 GridLayout {
-                                    columns: 2; Layout.fillWidth: true; rowSpacing: 7; columnSpacing: 10
+                                    columns: 2; Layout.fillWidth: true; rowSpacing: 10; columnSpacing: 12
 
                                     Text { text: "Quick Clip"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
-                                    TextField { id: hkQuick; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkQuick.activeFocus ? win.accent : win.borderSubtle } }
+                                    TextField { id: hkQuick; Layout.preferredWidth: 195; implicitHeight: 32; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 7; color: win.bgCard; border.color: hkQuick.activeFocus ? win.accent : win.borderSubtle } }
 
                                     Text { text: "Extended Clip"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
-                                    TextField { id: hkExt; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkExt.activeFocus ? win.accent : win.borderSubtle } }
+                                    TextField { id: hkExt; Layout.preferredWidth: 195; implicitHeight: 32; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 7; color: win.bgCard; border.color: hkExt.activeFocus ? win.accent : win.borderSubtle } }
 
                                     Text { text: "Retro + Continue"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
-                                    TextField { id: hkRetro; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkRetro.activeFocus ? win.accent : win.borderSubtle } }
+                                    TextField { id: hkRetro; Layout.preferredWidth: 195; implicitHeight: 32; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 7; color: win.bgCard; border.color: hkRetro.activeFocus ? win.accent : win.borderSubtle } }
 
                                     Text { text: "Manual Record"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
-                                    TextField { id: hkManual; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkManual.activeFocus ? win.accent : win.borderSubtle } }
+                                    TextField { id: hkManual; Layout.preferredWidth: 195; implicitHeight: 32; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 7; color: win.bgCard; border.color: hkManual.activeFocus ? win.accent : win.borderSubtle } }
 
                                     Text { text: "Replay On/Off"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
-                                    TextField { id: hkReplay; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkReplay.activeFocus ? win.accent : win.borderSubtle } }
+                                    TextField { id: hkReplay; Layout.preferredWidth: 195; implicitHeight: 32; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 7; color: win.bgCard; border.color: hkReplay.activeFocus ? win.accent : win.borderSubtle } }
 
                                     Text { text: "Drop Bookmark"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
-                                    TextField { id: hkBookmark; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkBookmark.activeFocus ? win.accent : win.borderSubtle } }
+                                    TextField { id: hkBookmark; Layout.preferredWidth: 195; implicitHeight: 32; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 7; color: win.bgCard; border.color: hkBookmark.activeFocus ? win.accent : win.borderSubtle } }
 
                                     Text { text: "Open Studio"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
-                                    TextField { id: hkStudio; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkStudio.activeFocus ? win.accent : win.borderSubtle } }
+                                    TextField { id: hkStudio; Layout.preferredWidth: 195; implicitHeight: 32; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 7; color: win.bgCard; border.color: hkStudio.activeFocus ? win.accent : win.borderSubtle } }
 
                                     Text { text: "Stop All Capture"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
-                                    TextField { id: hkStop; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkStop.activeFocus ? win.accent : win.borderSubtle } }
+                                    TextField { id: hkStop; Layout.preferredWidth: 195; implicitHeight: 32; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 7; color: win.bgCard; border.color: hkStop.activeFocus ? win.accent : win.borderSubtle } }
                                 }
 
                                 Text {
@@ -1262,11 +1275,11 @@ ApplicationWindow {
                         Rectangle {
                             Layout.fillWidth: true
                             Layout.columnSpan: setPageCol.width >= 820 ? 2 : 1
-                            implicitHeight: cSvc.implicitHeight + 36
+                            implicitHeight: cSvc.implicitHeight + 44
                             radius: 14; color: win.bgPanel; border.color: win.borderSubtle; border.width: 1
 
                             ColumnLayout {
-                                id: cSvc; anchors.fill: parent; anchors.margins: 18; spacing: 12
+                                id: cSvc; anchors.fill: parent; anchors.margins: 22; spacing: 14
 
                                 RowLayout {
                                     Layout.fillWidth: true; spacing: 8
