@@ -978,9 +978,10 @@ ApplicationWindow {
                                             Text { text: settingsView.selMonitor || "Auto (Primary Monitor)"; color: win.textPrimary; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
                                             VectorIcon { name: "chev_down"; iconColor: win.textMuted; implicitWidth: 12; implicitHeight: 12 }
                                         }
-                                        MouseArea { id: monMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: monPop.open() }
+                                        MouseArea { id: monMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (monPop.opened) monPop.close(); else monPop.open() }
                                         Popup {
                                             id: monPop; y: parent.height + 4; width: parent.width; padding: 4
+                                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                                             implicitHeight: Math.min(200, monCol.implicitHeight + 8)
                                             background: Rectangle { radius: 8; color: win.bgPanel; border.color: win.accent; border.width: 1 }
                                             ColumnLayout {
@@ -1076,9 +1077,10 @@ ApplicationWindow {
                                             Text { text: settingsView.selMic === "screen_studio_mic" ? "Screen Studio Mic (Filtered)" : settingsView.selMic; color: win.textPrimary; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
                                             VectorIcon { name: "chev_down"; iconColor: win.textMuted; implicitWidth: 12; implicitHeight: 12 }
                                         }
-                                        MouseArea { id: micMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: micPop.open() }
+                                        MouseArea { id: micMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (micPop.opened) micPop.close(); else micPop.open() }
                                         Popup {
                                             id: micPop; y: parent.height + 4; width: parent.width; padding: 4
+                                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                                             implicitHeight: Math.min(200, micCol.implicitHeight + 8)
                                             background: Rectangle { radius: 8; color: win.bgPanel; border.color: win.accent; border.width: 1 }
                                             ColumnLayout {
@@ -1130,9 +1132,10 @@ ApplicationWindow {
                                             Text { text: settingsView.selWebcam; color: win.textPrimary; font.pixelSize: 11; elide: Text.ElideMiddle; Layout.fillWidth: true }
                                             VectorIcon { name: "chev_down"; iconColor: win.textMuted; implicitWidth: 12; implicitHeight: 12 }
                                         }
-                                        MouseArea { id: wcmMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: wcmPop.open() }
+                                        MouseArea { id: wcmMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (wcmPop.opened) wcmPop.close(); else wcmPop.open() }
                                         Popup {
                                             id: wcmPop; y: parent.height + 4; width: parent.width; padding: 4
+                                            closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                                             implicitHeight: Math.min(200, wcmCol.implicitHeight + 8)
                                             background: Rectangle { radius: 8; color: win.bgPanel; border.color: win.accent; border.width: 1 }
                                             ColumnLayout {
@@ -2853,11 +2856,12 @@ ApplicationWindow {
                                                 Text { text: capCfg.font_family || "Noto Sans"; color: win.textPrimary; font.family: capCfg.font_family || "Noto Sans"; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
                                                 VectorIcon { name: "chev_down"; iconColor: win.textMuted; implicitWidth: 12; implicitHeight: 12 }
                                             }
-                                            MouseArea { id: fpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: fontMenu.open() }
+                                            MouseArea { id: fpMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: if (fontMenu.opened) fontMenu.close(); else fontMenu.open() }
 
                                             Popup {
                                                 id: fontMenu
                                                 y: parent.height + 4; width: parent.width; padding: 4
+                                                closePolicy: Popup.CloseOnEscape | Popup.CloseOnPressOutsideParent
                                                 implicitHeight: Math.min(220, fontListCol.implicitHeight + 8)
                                                 background: Rectangle { radius: 8; color: win.bgPanel; border.color: win.accent; border.width: 1 }
                                                 ColumnLayout {
