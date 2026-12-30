@@ -47,6 +47,7 @@ class StudioController(QObject):
     projectChanged = Signal()
     captureStatusChanged = Signal()
     settingsChanged = Signal()
+    systemInfoChanged = Signal()
     busyChanged = Signal()
     exportProgressChanged = Signal()
     themeChanged = Signal()
@@ -69,6 +70,11 @@ class StudioController(QObject):
         self._theme_fp: str = theme_fingerprint()
         self._caption_fonts: list[str] = list_caption_fonts()
         self._running_audio_apps: list[str] = []
+        self._available_monitors: list[dict[str, Any]] = []
+        self._available_mics: list[dict[str, Any]] = []
+        self._available_webcams: list[dict[str, Any]] = []
+        self._service_statuses: list[dict[str, Any]] = []
+        self._storage_info: dict[str, Any] = {}
         self._busy_text: str = ""
         self._export_progress: float = 0.0
         self._preview_audio_url: str = ""
@@ -185,6 +191,26 @@ class StudioController(QObject):
     @Property("QVariantList", notify=settingsChanged)
     def runningAudioApps(self) -> list[str]:
         return self._running_audio_apps
+
+    @Property("QVariantList", notify=systemInfoChanged)
+    def availableMonitors(self) -> list[dict[str, Any]]:
+        return self._available_monitors
+
+    @Property("QVariantList", notify=systemInfoChanged)
+    def availableMics(self) -> list[dict[str, Any]]:
+        return self._available_mics
+
+    @Property("QVariantList", notify=systemInfoChanged)
+    def availableWebcams(self) -> list[dict[str, Any]]:
+        return self._available_webcams
+
+    @Property("QVariantList", notify=systemInfoChanged)
+    def serviceStatuses(self) -> list[dict[str, Any]]:
+        return self._service_statuses
+
+    @Property("QVariantMap", notify=systemInfoChanged)
+    def storageInfo(self) -> dict[str, Any]:
+        return self._storage_info
 
     @Property(str, notify=busyChanged)
     def busyText(self) -> str:
@@ -772,6 +798,7 @@ class StudioController(QObject):
             patch = json.loads(patch_json)
             cfg = load_settings()
             att_changed = "mic_attenuation_db" in patch and patch["mic_attenuation_db"] != cfg.get("mic_attenuation_db")
+            vad_changed = "mic_vad_threshold" in patch and patch["mic_vad_threshold"] != cfg.get("mic_vad_threshold")
             for k, v in patch.items():
                 if isinstance(v, dict) and isinstance(cfg.get(k), dict):
                     cfg[k].update(v)
@@ -780,20 +807,172 @@ class StudioController(QObject):
             save_settings(cfg)
             self._settings = cfg
             self.settingsChanged.emit()
-            if att_changed:
+            if att_changed or vad_changed:
                 mic_conf = pathlib.Path.home() / ".config/screen-studio/recording-mic.conf"
                 if mic_conf.exists():
-                    db = max(6, min(100, int(cfg.get("mic_attenuation_db", 100))))
+                    db = max(6, min(100, int(cfg.get("mic_attenuation_db", 80))))
+                    vad = max(0.0, min(99.0, float(cfg.get("mic_vad_threshold", 85))))
                     text = mic_conf.read_text()
                     text = re.sub(r'"Attenuation Limit \(dB\)"\s*=\s*[0-9.]+', f'"Attenuation Limit (dB)" = {db}', text)
+                    text = re.sub(r'"VAD Threshold \(%\)"\s*=\s*[0-9.]+', f'"VAD Threshold (%)" = {vad:.1f}', text)
                     mic_conf.write_text(text)
                     subprocess.run(["/usr/bin/systemctl", "--user", "restart", "screen-studio-mic.service"], check=False, timeout=5)
             if daemon_alive():
                 run_action("reload-config")
-            self.toastMessage.emit("Settings saved", False)
+            self.refreshSystemDevices()
+            self.toastMessage.emit("Settings saved & applied", False)
         except Exception as exc:
             log.exception("Settings error: %s", exc)
             self.toastMessage.emit(f"Settings error: {exc}", True)
+
+    @Slot()
+    def refreshSystemDevices(self) -> None:
+        """Scan monitors, PipeWire mics, V4L2 webcams, storage free space, and systemd services."""
+        def _worker():
+            monitors: list[dict[str, Any]] = [{"id": "", "label": "Auto (Primary Monitor)"}]
+            try:
+                res = subprocess.run(["/usr/bin/hyprctl", "monitors", "-j"], capture_output=True, text=True, timeout=3)
+                if res.returncode == 0:
+                    for m in json.loads(res.stdout):
+                        if not m.get("disabled"):
+                            name = m.get("name", "")
+                            desc = f"{name} · {m.get('width')}×{m.get('height')}@{round(float(m.get('refreshRate', 60)))}Hz"
+                            if m.get("model"):
+                                desc += f" ({m['model']})"
+                            monitors.append({"id": name, "label": desc})
+            except Exception:
+                pass
+
+            mics: list[dict[str, Any]] = []
+            try:
+                res = subprocess.run(["/usr/bin/pactl", "list", "short", "sources"], capture_output=True, text=True, timeout=3)
+                if res.returncode == 0:
+                    for line in res.stdout.splitlines():
+                        parts = line.split("\t")
+                        if len(parts) >= 2 and not parts[1].endswith(".monitor"):
+                            nid = parts[1]
+                            lbl = "Screen Studio Mic (Filtered)" if nid == "screen_studio_mic" else nid
+                            mics.append({"id": nid, "label": lbl})
+            except Exception:
+                pass
+
+            webcams: list[dict[str, Any]] = []
+            by_id = pathlib.Path("/dev/v4l/by-id")
+            if by_id.is_dir():
+                for p in sorted(by_id.iterdir()):
+                    if p.name.endswith("-video-index0"):
+                        webcams.append({"id": str(p), "label": p.name.replace("-video-index0", "")})
+            for p in sorted(pathlib.Path("/dev").glob("video*")):
+                name_p = pathlib.Path("/sys/class/video4linux") / p.name / "name"
+                lbl = name_p.read_text().strip() if name_p.exists() else p.name
+                webcams.append({"id": str(p), "label": f"{p} ({lbl})"})
+
+            svc_defs = [
+                ("screen-studio-replay.service", "Replay Buffer"),
+                ("screen-studio-audio-ring.service", "Per-App Audio Ring"),
+                ("screen-studio-webcam.service", "Webcam Ring"),
+                ("screen-studio-mic.service", "Mic Noise Filter"),
+                ("screen-studio-camera-broker.service", "Shared Camera Broker"),
+            ]
+            services: list[dict[str, Any]] = []
+            for unit, label in svc_defs:
+                active = False
+                state_txt = "inactive"
+                try:
+                    r = subprocess.run(["/usr/bin/systemctl", "--user", "is-active", unit], capture_output=True, text=True, timeout=2)
+                    state_txt = r.stdout.strip() or "inactive"
+                    active = (state_txt == "active")
+                except Exception:
+                    pass
+                services.append({"unit": unit, "label": label, "active": active, "state": state_txt})
+
+            storage: dict[str, Any] = {}
+            try:
+                storage = verify_recordings_root(self._settings, create=False, check_space=False)
+            except Exception as exc:
+                storage = {"root": str(self._settings.get("recordings_root") or ""), "free_gib": 0, "error": str(exc)}
+
+            self._available_monitors = monitors
+            self._available_mics = mics
+            self._available_webcams = webcams
+            self._service_statuses = services
+            self._storage_info = storage
+            self.systemInfoChanged.emit()
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    @Slot(str)
+    def restartService(self, unit: str) -> None:
+        def _worker():
+            units = (
+                [
+                    "screen-studio-mic.service",
+                    "screen-studio-camera-broker.service",
+                    "screen-studio-replay.service",
+                    "screen-studio-audio-ring.service",
+                    "screen-studio-webcam.service",
+                ]
+                if unit == "all"
+                else [unit]
+            )
+            for u in units:
+                subprocess.run(["/usr/bin/systemctl", "--user", "restart", u], check=False, timeout=10)
+            self.refreshCaptureStatus()
+            self.refreshSystemDevices()
+            self.toastMessage.emit("Restarted " + ("all services" if unit == "all" else unit), False)
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    @Slot(str)
+    def saveHotkeys(self, hotkeys_json: str) -> None:
+        """Persist hotkeys to settings.json and write ~/.config/hypr/screen-studio-bindings.conf."""
+        try:
+            hk = json.loads(hotkeys_json)
+            cfg = load_settings()
+            cfg["hotkeys"] = hk
+            save_settings(cfg)
+            self._settings = cfg
+            self.settingsChanged.emit()
+
+            actions = [
+                ("clip_quick", "Screen Studio: quick clip", "~/.local/bin/screen-studio-cli clip-quick"),
+                ("clip_extended", "Screen Studio: extended clip", "~/.local/bin/screen-studio-cli clip-extended"),
+                ("clip_toggle", "Screen Studio: retro + continue recording", "~/.local/bin/screen-studio-cli clip-toggle"),
+                ("record_toggle", "Screen Studio: manual recording", "~/.local/bin/screen-studio-cli record-toggle"),
+                ("replay_toggle", "Screen Studio: replay buffer on/off", "~/.local/bin/screen-studio-cli replay-toggle"),
+                ("bookmark", "Screen Studio: drop bookmark", "~/.local/bin/screen-studio-cli bookmark"),
+                ("open_studio", "Screen Studio: open app", "~/.local/bin/screen-studio"),
+                ("stop", "Screen Studio: stop all capture", "~/.local/bin/screen-studio-cli stop"),
+            ]
+            lines = ["# Managed by Screen Studio Settings — source this file in hyprland.conf if desired"]
+            for key, desc, cmd in actions:
+                combo = str(hk.get(key) or "").strip()
+                if not combo:
+                    continue
+                parts = [p.strip() for p in combo.replace("+", ",").split(",") if p.strip()]
+                if len(parts) >= 2:
+                    mods = " ".join(parts[:-1])
+                    k = parts[-1]
+                else:
+                    mods = ""
+                    k = parts[0]
+                lines.append(f"bindd = {mods}, {k}, {desc}, exec, {cmd}")
+            conf_path = pathlib.Path.home() / ".config/hypr/screen-studio-bindings.conf"
+            conf_path.parent.mkdir(parents=True, exist_ok=True)
+            conf_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            self.toastMessage.emit("Hotkeys saved to ~/.config/hypr/screen-studio-bindings.conf", False)
+        except Exception as exc:
+            log.exception("Save hotkeys error: %s", exc)
+            self.toastMessage.emit(f"Hotkey save failed: {exc}", True)
+
+    @Slot()
+    def copyMcpConfig(self) -> None:
+        mcp_bin = str(pathlib.Path.home() / ".local/bin/screen-studio-mcp")
+        snippet = json.dumps({"mcpServers": {"screen-studio": {"command": mcp_bin}}}, indent=2)
+        cb = QGuiApplication.clipboard()
+        if cb:
+            cb.setText(snippet)
+        self.toastMessage.emit("MCP server JSON copied to clipboard", False)
 
     @Slot(str)
     def openFolder(self, path_str: str) -> None:

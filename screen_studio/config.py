@@ -53,6 +53,16 @@ DEFAULTS: dict[str, Any] = {
     "save_seconds": 60,
     "minimum_free_gib": 20,
     "auto_replay_on_login": True,
+    "hotkeys": {
+        "clip_quick": "SUPER + Next",
+        "clip_extended": "SUPER + SHIFT + Next",
+        "clip_toggle": "SUPER + Prior",
+        "record_toggle": "SUPER + Home",
+        "replay_toggle": "SUPER + End",
+        "bookmark": "SUPER + Insert",
+        "open_studio": "SUPER + SHIFT + R",
+        "stop": "SUPER + ALT + F12",
+    },
     "webcam": {
         "enabled": False,
         "device": "/dev/video0",

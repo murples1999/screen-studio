@@ -591,8 +591,42 @@ ApplicationWindow {
         }
     }
 
+    function syncSettingsForm() {
+        var s = studio.settings || ({})
+        var wc = s.webcam || ({})
+        var hk = s.hotkeys || ({})
+        spQuick.value = Number(s.quick_clip_seconds || 60)
+        spExt.value = Number(s.extended_clip_seconds || 300)
+        spRetro.value = Number(s.retro_lookback_seconds || 120)
+        spBuf.value = Number(s.replay_seconds || 600)
+        swAutoLogin.checked = s.auto_replay_on_login !== false
+        settingsView.selMonitor = String(s.monitor || "")
+        settingsView.selFps = Number(s.fps || 60)
+        settingsView.selCodec = String(s.codec || "hevc")
+        settingsView.selQuality = String(s.quality || "very_high")
+        fldStorageRoot.text = String(s.recordings_root || studio.recordingsRoot || "")
+        spMinFree.value = Number(s.minimum_free_gib || 20)
+        settingsView.selMic = String(s.microphone || "screen_studio_mic")
+        slAtt.value = Number(s.mic_attenuation_db !== undefined ? s.mic_attenuation_db : 80)
+        slVadGate.value = Number(s.mic_vad_threshold !== undefined ? s.mic_vad_threshold : 85)
+        swCam.checked = Boolean(wc.enabled)
+        settingsView.selWebcam = String(wc.device || "/dev/video0")
+        settingsView.selWcSize = String(wc.size || "1920x1080")
+        settingsView.selWcFps = Number(wc.fps || 30)
+        swCamShare.checked = Boolean(wc.sharing_enabled)
+        hkQuick.text = String(hk.clip_quick || "SUPER + Next")
+        hkExt.text = String(hk.clip_extended || "SUPER + SHIFT + Next")
+        hkRetro.text = String(hk.clip_toggle || "SUPER + Prior")
+        hkManual.text = String(hk.record_toggle || "SUPER + Home")
+        hkReplay.text = String(hk.replay_toggle || "SUPER + End")
+        hkBookmark.text = String(hk.bookmark || "SUPER + Insert")
+        hkStudio.text = String(hk.open_studio || "SUPER + SHIFT + R")
+        hkStop.text = String(hk.stop || "SUPER + ALT + F12")
+    }
+
     Component.onCompleted: {
         if (win.hasActiveClip) win.loadActiveClipMedia()
+        win.syncSettingsForm()
     }
 
     Connections {
@@ -758,19 +792,33 @@ ApplicationWindow {
                 }
 
                 Rectangle {
-                    anchors.centerIn: parent; height: 36; width: 196; radius: 10
+                    anchors.centerIn: parent; height: 36; width: 288; radius: 10
                     color: win.bgCard; border.color: win.borderSubtle; border.width: 1
                     RowLayout {
                         anchors.fill: parent; anchors.margins: 3; spacing: 3
                         Repeater {
-                            model: [{id: "library", label: "Library"}, {id: "editor", label: "Editor"}]
+                            model: [
+                                {id: "settings", label: "Settings"},
+                                {id: "library", label: "Library"},
+                                {id: "editor", label: "Editor"}
+                            ]
                             delegate: Rectangle {
                                 Layout.fillWidth: true; Layout.fillHeight: true; radius: 7
                                 readonly property bool isAct: win.activeView === modelData.id
                                 color: isAct ? win.bgCardHover : (navMa.containsMouse ? "#12FFFFFF" : "transparent")
                                 border.color: isAct ? win.borderStrong : "transparent"; border.width: 1
                                 Text { anchors.centerIn: parent; text: modelData.label; color: isAct ? win.textPrimary : win.textMuted; font.family: win.uiFont; font.pixelSize: 13; font.bold: isAct }
-                                MouseArea { id: navMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { win.activeView = modelData.id; if (modelData.id === "library") studio.refreshLibrary() } }
+                                MouseArea {
+                                    id: navMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        win.activeView = modelData.id
+                                        if (modelData.id === "library") studio.refreshLibrary()
+                                        else if (modelData.id === "settings") {
+                                            win.syncSettingsForm()
+                                            studio.refreshSystemDevices()
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -789,19 +837,6 @@ ApplicationWindow {
                             exportDialog.open()
                         }
                     }
-                    StudioButton {
-                        iconName: "gear"; variant: "secondary"; implicitWidth: 36; implicitHeight: 36
-                        onClicked: {
-                            spQuick.value = Number(studio.settings.quick_clip_seconds || 60)
-                            spExt.value = Number(studio.settings.extended_clip_seconds || 300)
-                            spRetro.value = Number(studio.settings.retro_lookback_seconds || 120)
-                            spBuf.value = Number(studio.settings.replay_seconds || 600)
-                            slVad.value = Number(studio.settings.mic_attenuation_db || 100)
-                            swCam.checked = Boolean((studio.settings.webcam || {}).enabled)
-                            studio.refreshRunningAudioApps()
-                            settingsPopup.open()
-                        }
-                    }
                 }
             }
         }
@@ -810,6 +845,440 @@ ApplicationWindow {
             Layout.fillWidth: true; Layout.preferredHeight: studio.exportProgress > 0 ? 3 : 0
             color: win.bgCard; visible: studio.exportProgress > 0
             Rectangle { height: parent.height; width: parent.width * studio.exportProgress; color: win.accent }
+        }
+
+        // ==================== VIEW 0: FULL-PAGE SETTINGS TAB ====================
+        ScrollView {
+            id: settingsView
+            visible: win.activeView === "settings"
+            Layout.fillWidth: true; Layout.fillHeight: true
+            clip: true
+            contentWidth: availableWidth
+            contentHeight: setPageItem.height
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+            property string selMonitor: ""
+            property int selFps: 60
+            property string selCodec: "hevc"
+            property string selQuality: "very_high"
+            property string selMic: "screen_studio_mic"
+            property string selWebcam: "/dev/video0"
+            property string selWcSize: "1920x1080"
+            property int selWcFps: 30
+
+            Item {
+                id: setPageItem
+                width: settingsView.availableWidth
+                height: setPageCol.implicitHeight + 56
+
+                ColumnLayout {
+                    id: setPageCol
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.top: parent.top; anchors.topMargin: 24
+                    width: Math.min(parent.width - 48, 1180)
+                    spacing: 18
+
+                    // Header row
+                    RowLayout {
+                        Layout.fillWidth: true; spacing: 10
+                        Text { text: "Settings"; color: win.textPrimary; font.family: win.uiFont; font.pixelSize: 22; font.bold: true }
+                        Rectangle {
+                            radius: 7; color: win.bgCard; border.color: win.borderSubtle; implicitHeight: 26; implicitWidth: thBadge.implicitWidth + 16
+                            Text { id: thBadge; anchors.centerIn: parent; text: "Omarchy · " + (th.name || "default"); color: win.textMuted; font.pixelSize: 11 }
+                        }
+                        Item { Layout.fillWidth: true }
+                        StudioButton { iconName: "refresh"; text: "Refresh Devices"; implicitHeight: 34; onClicked: studio.refreshSystemDevices() }
+                        StudioButton {
+                            text: "Save & Apply"; variant: "primary"; implicitHeight: 34; fontSize: 13
+                            onClicked: {
+                                studio.updateSettings(JSON.stringify({
+                                    quick_clip_seconds: spQuick.value,
+                                    extended_clip_seconds: spExt.value,
+                                    retro_lookback_seconds: spRetro.value,
+                                    replay_seconds: spBuf.value,
+                                    auto_replay_on_login: swAutoLogin.checked,
+                                    monitor: settingsView.selMonitor,
+                                    fps: settingsView.selFps,
+                                    codec: settingsView.selCodec,
+                                    quality: settingsView.selQuality,
+                                    recordings_root: fldStorageRoot.text.trim(),
+                                    minimum_free_gib: spMinFree.value,
+                                    microphone: settingsView.selMic,
+                                    mic_attenuation_db: Math.round(slAtt.value),
+                                    mic_vad_threshold: Math.round(slVadGate.value),
+                                    webcam: {
+                                        enabled: swCam.checked,
+                                        device: settingsView.selWebcam,
+                                        size: settingsView.selWcSize,
+                                        fps: settingsView.selWcFps,
+                                        sharing_enabled: swCamShare.checked
+                                    }
+                                }))
+                            }
+                        }
+                    }
+
+                    // 2-column Bento Settings Grid
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: setPageCol.width >= 820 ? 2 : 1
+                        rowSpacing: 16; columnSpacing: 16
+
+                        // ---- CARD 1: CLIP & BUFFER TIMING ----
+                        Rectangle {
+                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                            implicitHeight: cTim.implicitHeight + 36
+                            radius: 14; color: win.bgPanel; border.color: win.borderSubtle; border.width: 1
+
+                            ColumnLayout {
+                                id: cTim; anchors.fill: parent; anchors.margins: 18; spacing: 12
+                                Text { text: "Clip & Buffer Timing"; color: win.accent; font.pixelSize: 14; font.bold: true }
+
+                                GridLayout {
+                                    columns: 2; Layout.fillWidth: true; rowSpacing: 10; columnSpacing: 12
+                                    Text { text: "Quick Clip Duration"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    StudioStepper { id: spQuick; from: 15; to: 300; stepSize: 15; value: 60 }
+                                    Text { text: "Extended Clip Duration"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    StudioStepper { id: spExt; from: 60; to: 600; stepSize: 30; value: 300 }
+                                    Text { text: "Retro + Continue Lookback"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    StudioStepper { id: spRetro; from: 30; to: 600; stepSize: 30; value: 120 }
+                                    Text { text: "RAM Replay Buffer Length"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    StudioStepper { id: spBuf; from: 120; to: 900; stepSize: 60; value: 600 }
+                                }
+
+                                Rectangle { Layout.fillWidth: true; height: 1; color: win.borderSubtle }
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: "Auto-start Replay Buffer on Login"; color: win.textMuted; font.pixelSize: 12; Layout.fillWidth: true }
+                                    StudioSwitch { id: swAutoLogin; checked: true; onToggled: function(v) { checked = v } }
+                                }
+                            }
+                        }
+
+                        // ---- CARD 2: CAPTURE QUALITY & STORAGE ----
+                        Rectangle {
+                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                            implicitHeight: cQual.implicitHeight + 36
+                            radius: 14; color: win.bgPanel; border.color: win.borderSubtle; border.width: 1
+
+                            ColumnLayout {
+                                id: cQual; anchors.fill: parent; anchors.margins: 18; spacing: 12
+                                Text { text: "Capture Quality & Storage"; color: win.accent; font.pixelSize: 14; font.bold: true }
+
+                                // Monitor selector dropdown
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 10
+                                    Text { text: "Monitor"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Rectangle {
+                                        Layout.fillWidth: true; implicitHeight: 32; radius: 8
+                                        color: monMa.containsMouse ? win.bgCardHover : win.bgCard
+                                        border.color: monPop.opened ? win.accent : win.borderSubtle
+                                        RowLayout {
+                                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8
+                                            Text { text: settingsView.selMonitor || "Auto (Primary Monitor)"; color: win.textPrimary; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                                            VectorIcon { name: "chev_down"; iconColor: win.textMuted; implicitWidth: 12; implicitHeight: 12 }
+                                        }
+                                        MouseArea { id: monMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: monPop.open() }
+                                        Popup {
+                                            id: monPop; y: parent.height + 4; width: parent.width; padding: 4
+                                            implicitHeight: Math.min(200, monCol.implicitHeight + 8)
+                                            background: Rectangle { radius: 8; color: win.bgPanel; border.color: win.accent; border.width: 1 }
+                                            ColumnLayout {
+                                                id: monCol; width: parent.width; spacing: 2
+                                                Repeater {
+                                                    model: studio.availableMonitors
+                                                    delegate: Rectangle {
+                                                        Layout.fillWidth: true; implicitHeight: 28; radius: 5
+                                                        color: mmMa.containsMouse ? win.accentSoft : "transparent"
+                                                        Text { anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: 8; anchors.right: parent.right; anchors.rightMargin: 8; elide: Text.ElideRight; text: modelData.label; color: settingsView.selMonitor === modelData.id ? win.accent : win.textPrimary; font.pixelSize: 11 }
+                                                        MouseArea { id: mmMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { settingsView.selMonitor = modelData.id; monPop.close() } }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // FPS & Codec
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    Text { text: "FPS"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Repeater {
+                                        model: [30, 60, 120]
+                                        delegate: StudioButton { text: modelData + " fps"; implicitHeight: 28; fontSize: 11; active: settingsView.selFps === modelData; onClicked: settingsView.selFps = modelData }
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Repeater {
+                                        model: [{id: "hevc", label: "HEVC"}, {id: "h264", label: "H.264"}]
+                                        delegate: StudioButton { text: modelData.label; implicitHeight: 28; fontSize: 11; active: settingsView.selCodec === modelData.id; onClicked: settingsView.selCodec = modelData.id }
+                                    }
+                                }
+
+                                // Quality
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    Text { text: "Quality"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Repeater {
+                                        model: [{id: "medium", label: "Medium"}, {id: "high", label: "High"}, {id: "very_high", label: "Very High"}]
+                                        delegate: StudioButton { text: modelData.label; implicitHeight: 28; fontSize: 11; active: settingsView.selQuality === modelData.id; onClicked: settingsView.selQuality = modelData.id }
+                                    }
+                                }
+
+                                Rectangle { Layout.fillWidth: true; height: 1; color: win.borderSubtle }
+
+                                // Storage Root
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    Text { text: "Storage"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    TextField {
+                                        id: fldStorageRoot; Layout.fillWidth: true; implicitHeight: 32; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11
+                                        enabled: !(studio.settings.disk_uuid && String(studio.settings.disk_uuid).length > 0)
+                                        selectionColor: win.accent; selectedTextColor: win.accentText
+                                        background: Rectangle { radius: 8; color: win.bgCard; border.color: fldStorageRoot.activeFocus ? win.accent : win.borderSubtle }
+                                        HoverHandler { cursorShape: Qt.IBeamCursor }
+                                    }
+                                    StudioButton { text: "Open"; implicitHeight: 32; fontSize: 11; onClicked: studio.openFolder(studio.storageInfo.root || studio.recordingsRoot) }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    Text {
+                                        text: (studio.storageInfo.free_gib ? (studio.storageInfo.free_gib + " GiB free") : "Storage ready")
+                                            + (studio.settings.disk_uuid ? " · Pinned HDD" : "")
+                                        color: win.textMuted; font.pixelSize: 11; Layout.fillWidth: true
+                                    }
+                                    Text { text: "Min Free"; color: win.textMuted; font.pixelSize: 11 }
+                                    StudioStepper { id: spMinFree; from: 5; to: 100; stepSize: 5; suffix: " GiB"; implicitWidth: 124; implicitHeight: 28; value: 20 }
+                                }
+                            }
+                        }
+
+                        // ---- CARD 3: MICROPHONE & WEBCAM ----
+                        Rectangle {
+                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                            implicitHeight: cDev.implicitHeight + 36
+                            radius: 14; color: win.bgPanel; border.color: win.borderSubtle; border.width: 1
+
+                            ColumnLayout {
+                                id: cDev; anchors.fill: parent; anchors.margins: 18; spacing: 12
+                                Text { text: "Microphone & Webcam"; color: win.accent; font.pixelSize: 14; font.bold: true }
+
+                                // Mic picker
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 10
+                                    Text { text: "Mic"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Rectangle {
+                                        Layout.fillWidth: true; implicitHeight: 32; radius: 8
+                                        color: micMa.containsMouse ? win.bgCardHover : win.bgCard
+                                        border.color: micPop.opened ? win.accent : win.borderSubtle
+                                        RowLayout {
+                                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8
+                                            Text { text: settingsView.selMic === "screen_studio_mic" ? "Screen Studio Mic (Filtered)" : settingsView.selMic; color: win.textPrimary; font.pixelSize: 12; elide: Text.ElideRight; Layout.fillWidth: true }
+                                            VectorIcon { name: "chev_down"; iconColor: win.textMuted; implicitWidth: 12; implicitHeight: 12 }
+                                        }
+                                        MouseArea { id: micMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: micPop.open() }
+                                        Popup {
+                                            id: micPop; y: parent.height + 4; width: parent.width; padding: 4
+                                            implicitHeight: Math.min(200, micCol.implicitHeight + 8)
+                                            background: Rectangle { radius: 8; color: win.bgPanel; border.color: win.accent; border.width: 1 }
+                                            ColumnLayout {
+                                                id: micCol; width: parent.width; spacing: 2
+                                                Repeater {
+                                                    model: studio.availableMics
+                                                    delegate: Rectangle {
+                                                        Layout.fillWidth: true; implicitHeight: 28; radius: 5
+                                                        color: miMa.containsMouse ? win.accentSoft : "transparent"
+                                                        Text { anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: 8; anchors.right: parent.right; anchors.rightMargin: 8; elide: Text.ElideRight; text: modelData.label; color: settingsView.selMic === modelData.id ? win.accent : win.textPrimary; font.pixelSize: 11 }
+                                                        MouseArea { id: miMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { settingsView.selMic = modelData.id; micPop.close() } }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 10
+                                    Text { text: "Noise Filter (" + Math.round(slAtt.value) + " dB)"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 145 }
+                                    StudioSlider { id: slAtt; Layout.fillWidth: true; from: 12; to: 100; stepSize: 4; value: 80 }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 10
+                                    Text { text: "Noise Gate VAD (" + Math.round(slVadGate.value) + "%)"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 145 }
+                                    StudioSlider { id: slVadGate; Layout.fillWidth: true; from: 0; to: 99; stepSize: 1; value: 85 }
+                                }
+
+                                Rectangle { Layout.fillWidth: true; height: 1; color: win.borderSubtle }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: "Webcam Always-On with Replay Buffer"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    StudioSwitch { id: swCam; checked: true; onToggled: function(v) { checked = v } }
+                                }
+
+                                // Webcam picker
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 10
+                                    Text { text: "Camera"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Rectangle {
+                                        Layout.fillWidth: true; implicitHeight: 32; radius: 8
+                                        color: wcmMa.containsMouse ? win.bgCardHover : win.bgCard
+                                        border.color: wcmPop.opened ? win.accent : win.borderSubtle
+                                        RowLayout {
+                                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 8
+                                            Text { text: settingsView.selWebcam; color: win.textPrimary; font.pixelSize: 11; elide: Text.ElideMiddle; Layout.fillWidth: true }
+                                            VectorIcon { name: "chev_down"; iconColor: win.textMuted; implicitWidth: 12; implicitHeight: 12 }
+                                        }
+                                        MouseArea { id: wcmMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: wcmPop.open() }
+                                        Popup {
+                                            id: wcmPop; y: parent.height + 4; width: parent.width; padding: 4
+                                            implicitHeight: Math.min(200, wcmCol.implicitHeight + 8)
+                                            background: Rectangle { radius: 8; color: win.bgPanel; border.color: win.accent; border.width: 1 }
+                                            ColumnLayout {
+                                                id: wcmCol; width: parent.width; spacing: 2
+                                                Repeater {
+                                                    model: studio.availableWebcams
+                                                    delegate: Rectangle {
+                                                        Layout.fillWidth: true; implicitHeight: 28; radius: 5
+                                                        color: wcItemMa.containsMouse ? win.accentSoft : "transparent"
+                                                        Text { anchors.verticalCenter: parent.verticalCenter; anchors.left: parent.left; anchors.leftMargin: 8; anchors.right: parent.right; anchors.rightMargin: 8; elide: Text.ElideRight; text: modelData.label; color: settingsView.selWebcam === modelData.id ? win.accent : win.textPrimary; font.pixelSize: 11 }
+                                                        MouseArea { id: wcItemMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: { settingsView.selWebcam = modelData.id; wcmPop.close() } }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    Text { text: "Cam Mode"; color: win.textMuted; font.pixelSize: 12; Layout.preferredWidth: 74 }
+                                    Repeater {
+                                        model: ["1920x1080", "1280x720"]
+                                        delegate: StudioButton { text: modelData; implicitHeight: 26; fontSize: 11; active: settingsView.selWcSize === modelData; onClicked: settingsView.selWcSize = modelData }
+                                    }
+                                    Item { Layout.fillWidth: true }
+                                    Repeater {
+                                        model: [30, 60]
+                                        delegate: StudioButton { text: modelData + "fps"; implicitHeight: 26; fontSize: 11; active: settingsView.selWcFps === modelData; onClicked: settingsView.selWcFps = modelData }
+                                    }
+                                }
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: "Shared Camera Broker (v4l2loopback for Discord)"; color: win.textMuted; font.pixelSize: 11; Layout.fillWidth: true }
+                                    StudioSwitch { id: swCamShare; checked: false; onToggled: function(v) { checked = v } }
+                                }
+                            }
+                        }
+
+                        // ---- CARD 4: HYPRLAND HOTKEYS ----
+                        Rectangle {
+                            Layout.fillWidth: true; Layout.alignment: Qt.AlignTop
+                            implicitHeight: cHk.implicitHeight + 36
+                            radius: 14; color: win.bgPanel; border.color: win.borderSubtle; border.width: 1
+
+                            ColumnLayout {
+                                id: cHk; anchors.fill: parent; anchors.margins: 18; spacing: 10
+
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    Text { text: "Hyprland Hotkeys"; color: win.accent; font.pixelSize: 14; font.bold: true }
+                                    Item { Layout.fillWidth: true }
+                                    StudioButton {
+                                        text: "Apply Hotkeys"; implicitHeight: 26; fontSize: 11; active: true
+                                        onClicked: {
+                                            studio.saveHotkeys(JSON.stringify({
+                                                clip_quick: hkQuick.text.trim(),
+                                                clip_extended: hkExt.text.trim(),
+                                                clip_toggle: hkRetro.text.trim(),
+                                                record_toggle: hkManual.text.trim(),
+                                                replay_toggle: hkReplay.text.trim(),
+                                                bookmark: hkBookmark.text.trim(),
+                                                open_studio: hkStudio.text.trim(),
+                                                stop: hkStop.text.trim()
+                                            }))
+                                        }
+                                    }
+                                }
+
+                                GridLayout {
+                                    columns: 2; Layout.fillWidth: true; rowSpacing: 7; columnSpacing: 10
+
+                                    Text { text: "Quick Clip"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    TextField { id: hkQuick; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkQuick.activeFocus ? win.accent : win.borderSubtle } }
+
+                                    Text { text: "Extended Clip"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    TextField { id: hkExt; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkExt.activeFocus ? win.accent : win.borderSubtle } }
+
+                                    Text { text: "Retro + Continue"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    TextField { id: hkRetro; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkRetro.activeFocus ? win.accent : win.borderSubtle } }
+
+                                    Text { text: "Manual Record"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    TextField { id: hkManual; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkManual.activeFocus ? win.accent : win.borderSubtle } }
+
+                                    Text { text: "Replay On/Off"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    TextField { id: hkReplay; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkReplay.activeFocus ? win.accent : win.borderSubtle } }
+
+                                    Text { text: "Drop Bookmark"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    TextField { id: hkBookmark; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkBookmark.activeFocus ? win.accent : win.borderSubtle } }
+
+                                    Text { text: "Open Studio"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    TextField { id: hkStudio; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkStudio.activeFocus ? win.accent : win.borderSubtle } }
+
+                                    Text { text: "Stop All Capture"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    TextField { id: hkStop; Layout.preferredWidth: 185; implicitHeight: 28; color: win.textPrimary; font.family: win.monoFont; font.pixelSize: 11; selectionColor: win.accent; selectedTextColor: win.accentText; background: Rectangle { radius: 6; color: win.bgCard; border.color: hkStop.activeFocus ? win.accent : win.borderSubtle } }
+                                }
+
+                                Text {
+                                    text: "Writes ~/.config/hypr/screen-studio-bindings.conf"
+                                    color: win.textMuted; font.pixelSize: 10
+                                }
+                            }
+                        }
+
+                        // ---- CARD 5: BACKGROUND SERVICES & AI MCP (FULL WIDTH) ----
+                        Rectangle {
+                            Layout.fillWidth: true
+                            Layout.columnSpan: setPageCol.width >= 820 ? 2 : 1
+                            implicitHeight: cSvc.implicitHeight + 36
+                            radius: 14; color: win.bgPanel; border.color: win.borderSubtle; border.width: 1
+
+                            ColumnLayout {
+                                id: cSvc; anchors.fill: parent; anchors.margins: 18; spacing: 12
+
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    Text { text: "Background Services & AI MCP"; color: win.accent; font.pixelSize: 14; font.bold: true }
+                                    Item { Layout.fillWidth: true }
+                                    StudioButton { text: "Copy MCP Config"; implicitHeight: 26; fontSize: 11; onClicked: studio.copyMcpConfig() }
+                                    StudioButton { text: "Open Log"; implicitHeight: 26; fontSize: 11; variant: "ghost"; onClicked: studio.openFolder(studio.logPath) }
+                                    StudioButton { iconName: "refresh"; text: "Restart All"; implicitHeight: 26; fontSize: 11; onClicked: studio.restartService("all") }
+                                }
+
+                                Flow {
+                                    Layout.fillWidth: true; spacing: 10
+                                    Repeater {
+                                        model: studio.serviceStatuses
+                                        delegate: Rectangle {
+                                            implicitHeight: 38; implicitWidth: svcRow.implicitWidth + 20; radius: 9
+                                            color: win.bgCard; border.color: modelData.active ? win.borderStrong : win.borderSubtle
+                                            RowLayout {
+                                                id: svcRow; anchors.centerIn: parent; spacing: 8
+                                                Rectangle { width: 8; height: 8; radius: 4; color: modelData.active ? win.success : win.textMuted }
+                                                Text { text: modelData.label; color: win.textPrimary; font.pixelSize: 12; font.bold: true }
+                                                Text { text: modelData.state; color: win.textMuted; font.family: win.monoFont; font.pixelSize: 10 }
+                                                StudioButton { iconName: "refresh"; implicitWidth: 24; implicitHeight: 24; variant: "ghost"; onClicked: studio.restartService(modelData.unit) }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // ==================== VIEW 1: LIBRARY GRID (NO REDUNDANT QUICK CLIP BUTTON) ====================
@@ -2629,85 +3098,6 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
                 StudioButton { text: "Cancel"; variant: "secondary"; onClicked: deleteDialog.close() }
                 StudioButton { text: "Delete Permanently"; variant: "danger"; onClicked: { var t = win.pendingDeleteClip; deleteDialog.close(); if (t) studio.deleteClipById(t.clip_id); win.pendingDeleteClip = null } }
-            }
-        }
-    }
-
-    // ==================== SETTINGS DIALOG (SYMMETRICAL PADDING: 0) ====================
-    Popup {
-        id: settingsPopup
-        anchors.centerIn: parent; width: 550; padding: 0; implicitHeight: setCol.implicitHeight + 48; modal: true
-        Overlay.modal: Rectangle { color: "#AA000000" }
-        background: Rectangle { radius: 14; color: win.bgPanel; border.color: win.accent; border.width: 1 }
-
-        ColumnLayout {
-            id: setCol; anchors.fill: parent; anchors.margins: 24; spacing: 14
-
-            RowLayout {
-                Layout.fillWidth: true
-                Text { text: "Settings"; color: win.textPrimary; font.pixelSize: 18; font.bold: true }
-                Item { Layout.fillWidth: true }
-                Rectangle {
-                    radius: 6; color: win.bgCard; border.color: win.borderSubtle; implicitHeight: 24; implicitWidth: thBadge.implicitWidth + 14
-                    Text { id: thBadge; anchors.centerIn: parent; text: "Omarchy · " + (th.name || "default"); color: win.textMuted; font.pixelSize: 11 }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true; implicitHeight: sec1.implicitHeight + 24; radius: 10; color: win.bgCard; border.color: win.borderSubtle
-                ColumnLayout {
-                    id: sec1; anchors.fill: parent; anchors.margins: 12; spacing: 10
-                    Text { text: "Clip & Buffer Timing"; color: win.accent; font.pixelSize: 12; font.bold: true }
-                    GridLayout {
-                        columns: 2; Layout.fillWidth: true; rowSpacing: 8; columnSpacing: 12
-                        Text { text: "Quick Clip (Super+PgDn)"; color: win.textMuted; font.pixelSize: 12; Layout.fillWidth: true }
-                        StudioStepper { id: spQuick; from: 15; to: 300; stepSize: 15; value: 60 }
-                        Text { text: "Extended Clip (Super+Shift+PgDn)"; color: win.textMuted; font.pixelSize: 12; Layout.fillWidth: true }
-                        StudioStepper { id: spExt; from: 60; to: 600; stepSize: 30; value: 300 }
-                        Text { text: "Retro Lookback (Super+PgUp)"; color: win.textMuted; font.pixelSize: 12; Layout.fillWidth: true }
-                        StudioStepper { id: spRetro; from: 30; to: 600; stepSize: 30; value: 120 }
-                        Text { text: "RAM Buffer Length"; color: win.textMuted; font.pixelSize: 12; Layout.fillWidth: true }
-                        StudioStepper { id: spBuf; from: 120; to: 900; stepSize: 60; value: 600 }
-                    }
-                }
-            }
-
-            Rectangle {
-                Layout.fillWidth: true; implicitHeight: sec2.implicitHeight + 24; radius: 10; color: win.bgCard; border.color: win.borderSubtle
-                ColumnLayout {
-                    id: sec2; anchors.fill: parent; anchors.margins: 12; spacing: 10
-                    Text { text: "Microphone & Webcam"; color: win.accent; font.pixelSize: 12; font.bold: true }
-                    RowLayout {
-                        Layout.fillWidth: true; spacing: 10
-                        Text { text: "DeepFilterNet Noise Suppression (" + Math.round(slVad.value) + " dB)"; color: win.textMuted; font.pixelSize: 12; Layout.fillWidth: true }
-                        StudioSlider { id: slVad; Layout.preferredWidth: 150; from: 12; to: 100; stepSize: 4; value: 100 }
-                    }
-                    RowLayout {
-                        Layout.fillWidth: true
-                        Text { text: "Webcam Always-On with Replay Buffer"; color: win.textMuted; font.pixelSize: 12; Layout.fillWidth: true }
-                        StudioSwitch { id: swCam; checked: true; onToggled: function(v) { checked = v } }
-                    }
-                }
-            }
-
-            RowLayout {
-                Layout.fillWidth: true; spacing: 8
-                Item { Layout.fillWidth: true }
-                StudioButton { text: "Cancel"; variant: "secondary"; onClicked: settingsPopup.close() }
-                StudioButton {
-                    text: "Save"; variant: "primary"
-                    onClicked: {
-                        studio.updateSettings(JSON.stringify({
-                            quick_clip_seconds: spQuick.value,
-                            extended_clip_seconds: spExt.value,
-                            retro_lookback_seconds: spRetro.value,
-                            replay_seconds: spBuf.value,
-                            mic_attenuation_db: Math.round(slVad.value),
-                            webcam: {enabled: swCam.checked}
-                        }))
-                        settingsPopup.close()
-                    }
-                }
             }
         }
     }
