@@ -160,16 +160,16 @@ def run_action(action: str, extra_args: list[str] | None = None) -> None:
     if action == "status-notify":
         running = daemon_alive()
         if not running:
-            notify("Capture stopped. Press Super+End to enable the 10m RAM replay buffer.")
+            notify("Capture stopped. Press Super+End to enable the replay buffer.")
             return
         st = state_read()
         rec = st.get("active_recording")
         buf = st.get("buffered_seconds", 0)
         ram = st.get("ring_ram_mb", 0)
         if rec:
-            notify(f"Recording active ({rec['kind']}) · Buffer: {buf:.0f}s ({ram:.0f} MB RAM)")
+            notify(f"Recording active ({rec['kind']}) · Buffer: {buf:.0f}s")
         else:
-            notify(f"Replay buffer active · {buf:.0f}s buffered ({ram:.0f} MB RAM)")
+            notify(f"Replay buffer active · {buf:.0f}s buffered")
         return
 
     if action == "open-studio":
@@ -247,7 +247,7 @@ def run_action(action: str, extra_args: list[str] | None = None) -> None:
                     notify("Will stop buffer once recording finishes", title="Replay Buffer", icon="camera-video")
                 elif running:
                     stop_daemon()
-                    notify("10m RAM buffer turned off", title="Replay Buffer Off", icon="media-playback-stop")
+                    notify("Replay buffer turned off", title="Replay Buffer Off", icon="media-playback-stop")
             return
 
         if action in ("clip-quick", "replay-save"):

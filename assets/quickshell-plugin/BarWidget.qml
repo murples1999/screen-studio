@@ -47,7 +47,7 @@ Ui.BarWidget {
         : warningColor
   readonly property string statusText: strings.t("status." + mode)
   readonly property string detailText: recording
-    ? (statusText + " · " + Math.round(bufferedSeconds) + "s (" + Math.round(ringRamMb) + " MB RAM)")
+    ? (statusText + " · " + Math.round(bufferedSeconds) + "s")
     : statusText
 
   implicitWidth: controlActive || controlsRevealed ? Style.bar.statusSlot : 0
@@ -230,7 +230,7 @@ Ui.BarWidget {
 
             Text {
               textFormat: Text.PlainText
-              text: root.replayEnabled ? "10m RAM ring · Super+End to turn off" : "10m RAM ring · Super+End"
+              text: root.replayEnabled ? "Rolling buffer · Super+End to turn off" : "Rolling buffer · Super+End"
               color: root.popupMuted
               font.family: root.fontFamily
               font.pixelSize: Style.font.caption
@@ -353,7 +353,7 @@ Ui.BarWidget {
             id: quickLabel
             anchors.centerIn: parent
             textFormat: Text.PlainText
-            text: "Quick Clip (60s)"
+            text: "Quick Clip"
             color: root.accentColor
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption
@@ -385,7 +385,7 @@ Ui.BarWidget {
             id: extLabel
             anchors.centerIn: parent
             textFormat: Text.PlainText
-            text: "Clip Last 5m"
+            text: "Extended Clip"
             color: root.accentColor
             font.family: root.fontFamily
             font.pixelSize: Style.font.caption

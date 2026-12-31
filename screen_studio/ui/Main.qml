@@ -950,7 +950,7 @@ ApplicationWindow {
                                     StudioStepper { id: spExt; from: 60; to: 600; stepSize: 30; value: 300 }
                                     Text { text: "Retro + Continue Lookback"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
                                     StudioStepper { id: spRetro; from: 30; to: 600; stepSize: 30; value: 120 }
-                                    Text { text: "RAM Replay Buffer Length"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
+                                    Text { text: "Replay Buffer Length"; color: win.textPrimary; font.pixelSize: 12; Layout.fillWidth: true }
                                     StudioStepper { id: spBuf; from: 120; to: 900; stepSize: 60; value: 600 }
                                 }
 
@@ -2987,7 +2987,7 @@ ApplicationWindow {
 
                         Text {
                             visible: win.filmstripOpen && studio.clips.length === 0
-                            text: "No clips yet — press Super+PgDn to save a 60s clip"
+                            text: "No clips yet — press Super+PgDn to save a clip"
                             color: win.textMuted; font.pixelSize: 12; Layout.fillWidth: true
                         }
 

@@ -340,7 +340,7 @@ class RingDaemon:
         self._start_ipc_server()
         self._write_state(force=True)
         notify(
-            f"10m RAM buffer ready · {self.cfg.get('codec', 'hevc').upper()}",
+            f"Replay buffer ready · {self.cfg.get('codec', 'hevc').upper()}",
             title="Replay Buffer On",
             icon="camera-video",
         )

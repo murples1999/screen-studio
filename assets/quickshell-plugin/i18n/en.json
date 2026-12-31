@@ -1,7 +1,7 @@
 {
   "status.manual": "Manual recording active (unbounded)",
   "status.highlight": "Retroactive recording active — past 2m + live",
-  "status.replay": "10m RAM replay buffer active",
+  "status.replay": "Replay buffer active",
   "status.inactive": "Screen recording inactive",
   "status.checking": "Checking screen recording status"
 }
