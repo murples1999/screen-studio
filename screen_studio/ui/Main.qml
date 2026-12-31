@@ -2997,19 +2997,41 @@ ApplicationWindow {
                             orientation: ListView.Horizontal; spacing: 10; clip: true
                             model: studio.clips
 
-                            delegate: Rectangle {
-                                width: 112; height: 62; radius: 8
+                            delegate: Item {
+                                id: fsItem
+                                width: 112; height: 62
                                 readonly property bool selected: activeClip.clip_id === modelData.clip_id
-                                color: win.bgCard; clip: true
-                                border.color: selected ? win.accent : (fsMa.containsMouse ? win.borderStrong : win.borderSubtle)
-                                border.width: selected ? 2 : 1
 
-                                Image { anchors.fill: parent; anchors.margins: selected ? 2 : 1; source: modelData.thumbnail ? ("file://" + modelData.thumbnail) : ""; fillMode: Image.PreserveAspectCrop; asynchronous: true }
-                                Rectangle {
-                                    anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 4
-                                    radius: 4; color: "#CC000000"; width: fsDur.implicitWidth + 8; height: 16
-                                    Text { id: fsDur; anchors.centerIn: parent; text: win.fmtClock(modelData.duration_seconds); color: "#FFFFFF"; font.family: win.monoFont; font.pixelSize: 10; font.bold: true }
+                                Item {
+                                    id: fsMask; anchors.fill: parent; layer.enabled: true; visible: false
+                                    Rectangle { anchors.fill: parent; radius: 8; color: "#FFFFFF" }
                                 }
+
+                                Rectangle {
+                                    anchors.fill: parent; radius: 8; color: win.bgCard
+                                    layer.enabled: true
+                                    layer.effect: MultiEffect { maskEnabled: true; maskSource: fsMask }
+
+                                    Image {
+                                        anchors.fill: parent
+                                        source: modelData.thumbnail ? ("file://" + modelData.thumbnail) : ""
+                                        fillMode: Image.PreserveAspectCrop; asynchronous: true
+                                    }
+
+                                    Rectangle {
+                                        anchors.right: parent.right; anchors.bottom: parent.bottom; anchors.margins: 5
+                                        radius: 4; color: "#CC000000"; width: fsDur.implicitWidth + 8; height: 16
+                                        Text { id: fsDur; anchors.centerIn: parent; text: win.fmtClock(modelData.duration_seconds); color: "#FFFFFF"; font.family: win.monoFont; font.pixelSize: 10; font.bold: true }
+                                    }
+                                }
+
+                                // Crisp selection highlight border rendered ON TOP of the rounded thumbnail
+                                Rectangle {
+                                    anchors.fill: parent; radius: 8; color: "transparent"; z: 5
+                                    border.color: fsItem.selected ? win.accent : (fsMa.containsMouse ? win.borderStrong : win.borderSubtle)
+                                    border.width: fsItem.selected ? 2 : 1
+                                }
+
                                 MouseArea { id: fsMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: studio.selectClip(modelData.clip_id) }
                             }
                         }
