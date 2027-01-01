@@ -22,6 +22,14 @@ from ..exporter import EXPORT_PRESETS, export_clip, resolve_canvas_dimensions
 from ..face_track import track_webcam_face
 from ..library import delete_clip, list_clips, load_project, patch_project, save_project
 from ..logging_util import LOG_PATH, get_logger
+from ..music import (
+    CURATED_MOODS,
+    compute_music_waveform,
+    delete_downloaded_track,
+    download_track,
+    list_downloaded_tracks,
+    search_openverse_music,
+)
 from ..storage import verify_recordings_root
 from ..theme import THEME_STATE_DIR, list_caption_fonts, load_omarchy_theme, theme_fingerprint
 
@@ -54,6 +62,11 @@ class StudioController(QObject):
     previewAudioChanged = Signal()
     audioEnvelopeChanged = Signal()
     waveformEnvelopeChanged = Signal()
+    musicSearchChanged = Signal()
+    downloadedMusicChanged = Signal()
+    musicDownloadChanged = Signal()
+    musicWaveformChanged = Signal()
+    musicTrackApplied = Signal()
     toastMessage = Signal(str, bool)
     exportFinished = Signal(str, str)
 
@@ -82,6 +95,17 @@ class StudioController(QObject):
         self._audio_envelope: list[float] = []
         self._waveform_envelope: list[float] = []
         self._waveform_clip_id: str = ""
+        self._music_results: list[dict[str, Any]] = []
+        self._music_result_count: int = 0
+        self._music_page: int = 1
+        self._music_page_count: int = 1
+        self._music_searching: bool = False
+        self._music_search_error: str = ""
+        self._music_search_seq: int = 0
+        self._downloaded_music: list[dict[str, Any]] = list_downloaded_tracks()
+        self._music_downloading_id: str = ""
+        self._music_waveform_envelope: list[float] = []
+        self._music_waveform_key: str = ""
         self._presets = [
             {"id": key, "label": val["label"], "description": val.get("description", "")}
             for key, val in EXPORT_PRESETS.items()
@@ -175,6 +199,46 @@ class StudioController(QObject):
     @Property("QVariantList", notify=waveformEnvelopeChanged)
     def waveformEnvelope(self) -> list[float]:
         return self._waveform_envelope
+
+    @Property("QVariantList", notify=musicSearchChanged)
+    def musicResults(self) -> list[dict[str, Any]]:
+        return self._music_results
+
+    @Property(int, notify=musicSearchChanged)
+    def musicResultCount(self) -> int:
+        return self._music_result_count
+
+    @Property(int, notify=musicSearchChanged)
+    def musicPage(self) -> int:
+        return self._music_page
+
+    @Property(int, notify=musicSearchChanged)
+    def musicPageCount(self) -> int:
+        return self._music_page_count
+
+    @Property(bool, notify=musicSearchChanged)
+    def musicSearching(self) -> bool:
+        return self._music_searching
+
+    @Property(str, notify=musicSearchChanged)
+    def musicSearchError(self) -> str:
+        return self._music_search_error
+
+    @Property("QVariantList", notify=downloadedMusicChanged)
+    def downloadedMusic(self) -> list[dict[str, Any]]:
+        return self._downloaded_music
+
+    @Property(str, notify=musicDownloadChanged)
+    def musicDownloadingId(self) -> str:
+        return self._music_downloading_id
+
+    @Property("QVariantList", notify=musicWaveformChanged)
+    def musicWaveformEnvelope(self) -> list[float]:
+        return self._music_waveform_envelope
+
+    @Property("QVariantList", constant=True)
+    def musicMoods(self) -> list[dict[str, str]]:
+        return CURATED_MOODS
 
     @Property("QVariantList", constant=True)
     def exportPresets(self) -> list[dict[str, Any]]:
@@ -573,6 +637,7 @@ class StudioController(QObject):
             self.projectChanged.emit()
             self._schedule_preview_audio()
             self._schedule_waveform_envelope()
+            self._schedule_music_waveform()
         except Exception as exc:
             log.exception("Could not open clip %s: %s", clip_id, exc)
             self.toastMessage.emit(f"Could not open clip: {exc}", True)
@@ -591,6 +656,8 @@ class StudioController(QObject):
             self.projectChanged.emit()
             if "audio" in patch:
                 self._schedule_preview_audio()
+            if "music" in patch:
+                self._schedule_music_waveform()
         except Exception as exc:
             log.exception("Save project error: %s", exc)
             self.toastMessage.emit(f"Save error: {exc}", True)
@@ -1014,3 +1081,185 @@ class StudioController(QObject):
         if cb:
             cb.setText(text)
         self.toastMessage.emit("Copied to clipboard", False)
+
+    # ---- Royalty-Free Music Library ----
+    def _schedule_music_waveform(self) -> None:
+        music_cfg = self._project.get("music") or {}
+        file_path = str(music_cfg.get("file_path") or "")
+        track_id = str(music_cfg.get("track_id") or "")
+        if not file_path or not pathlib.Path(file_path).is_file():
+            if self._music_waveform_envelope or self._music_waveform_key:
+                self._music_waveform_envelope = []
+                self._music_waveform_key = ""
+                self.musicWaveformChanged.emit()
+            return
+        key = f"{track_id}:{file_path}"
+        if key == self._music_waveform_key and self._music_waveform_envelope:
+            return
+        self._music_waveform_key = key
+
+        def _worker():
+            env = compute_music_waveform(pathlib.Path(file_path), track_id=track_id or None)
+            if self._music_waveform_key == key:
+                self._music_waveform_envelope = env
+                self.musicWaveformChanged.emit()
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    @Slot()
+    def refreshDownloadedMusic(self) -> None:
+        self._downloaded_music = list_downloaded_tracks()
+        self.downloadedMusicChanged.emit()
+
+    @Slot(str, str, int)
+    def searchMusic(self, query: str, license_filter: str = "commercial", page: int = 1) -> None:
+        self._music_search_seq += 1
+        seq = self._music_search_seq
+        self._music_searching = True
+        self._music_search_error = ""
+        self.musicSearchChanged.emit()
+
+        def _worker():
+            try:
+                res = search_openverse_music(query=query, license_filter=license_filter or "commercial", page=max(1, page))
+                if seq != self._music_search_seq:
+                    return
+                if page > 1:
+                    existing_ids = {r["id"] for r in self._music_results}
+                    merged = list(self._music_results)
+                    for item in res["results"]:
+                        if item["id"] not in existing_ids:
+                            merged.append(item)
+                    self._music_results = merged
+                else:
+                    self._music_results = res["results"]
+                self._music_result_count = res["result_count"]
+                self._music_page = res["page"]
+                self._music_page_count = res["page_count"]
+                self._music_search_error = ""
+            except Exception as exc:
+                if seq != self._music_search_seq:
+                    return
+                log.warning("Music search failed: %s", exc)
+                self._music_search_error = str(exc)
+            finally:
+                if seq == self._music_search_seq:
+                    self._music_searching = False
+                    self.musicSearchChanged.emit()
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    @Slot(str, float)
+    def downloadAndUseMusic(self, track_json: str, effective_duration: float) -> None:
+        if not self._current_clip or self._music_downloading_id:
+            return
+        try:
+            track = json.loads(track_json)
+        except Exception as exc:
+            self.toastMessage.emit(f"Invalid track data: {exc}", True)
+            return
+
+        tid = str(track.get("id") or "")
+        cid = self._current_clip["clip_id"]
+        eff_dur = max(0.5, float(effective_duration or self._current_clip.get("duration_seconds") or 30.0))
+        self._music_downloading_id = tid or "downloading"
+        self.musicDownloadChanged.emit()
+
+        def _worker():
+            try:
+                meta = download_track(track)
+                track_dur = float(meta.get("duration") or 0.0)
+                auto_loop = bool(track_dur > 0 and track_dur < eff_dur - 0.5)
+                trim_end = round(eff_dur, 2) if auto_loop else (round(min(track_dur, eff_dur), 2) if track_dur > 0 else round(eff_dur, 2))
+                music_patch = {
+                    "music": {
+                        "enabled": True,
+                        "track_id": meta["id"],
+                        "title": meta["title"],
+                        "artist": meta["artist"],
+                        "license": meta.get("license", ""),
+                        "attribution": meta.get("attribution", ""),
+                        "file_path": meta["file_path"],
+                        "track_duration": round(track_dur, 3),
+                        "offset": 0.0,
+                        "trim_start": 0.0,
+                        "trim_end": max(0.3, trim_end),
+                        "volume": 0.35,
+                        "fade_in": 0.5,
+                        "fade_out": 1.0,
+                        "loop": auto_loop,
+                    }
+                }
+                updated = patch_project(cid, music_patch)
+                if self._current_clip and self._current_clip.get("clip_id") == cid:
+                    p = pathlib.Path(self._current_clip["project_path"])
+                    self._project_mtime = p.stat().st_mtime if p.exists() else 0.0
+                    self._project = updated
+                    self.projectChanged.emit()
+                    self._schedule_music_waveform()
+
+                # Refresh downloaded list & mark track as downloaded in current search results
+                self._downloaded_music = list_downloaded_tracks()
+                self.downloadedMusicChanged.emit()
+                updated_results = []
+                for r in self._music_results:
+                    if r.get("id") == meta["id"]:
+                        nr = dict(r)
+                        nr["downloaded"] = True
+                        nr["file_path"] = meta["file_path"]
+                        nr["duration"] = meta["duration"]
+                        updated_results.append(nr)
+                    else:
+                        updated_results.append(r)
+                self._music_results = updated_results
+                self.musicSearchChanged.emit()
+                self.musicTrackApplied.emit()
+                self.toastMessage.emit(f"Added music: {meta['title']}", False)
+            except Exception as exc:
+                log.error("Music download failed: %s\n%s", exc, traceback.format_exc())
+                self.toastMessage.emit(f"Music download failed: {exc}", True)
+            finally:
+                self._music_downloading_id = ""
+                self.musicDownloadChanged.emit()
+
+        threading.Thread(target=_worker, daemon=True).start()
+
+    @Slot()
+    def removeMusicFromProject(self) -> None:
+        if not self._current_clip:
+            return
+        self.patchCurrentProject(json.dumps({
+            "music": {
+                "enabled": False,
+                "track_id": "",
+                "title": "",
+                "artist": "",
+                "license": "",
+                "attribution": "",
+                "file_path": "",
+                "track_duration": 0.0,
+                "offset": 0.0,
+                "trim_start": 0.0,
+                "trim_end": 0.0,
+            }
+        }))
+        self.toastMessage.emit("Removed background music", False)
+
+    @Slot(str)
+    def deleteDownloadedMusic(self, track_id: str) -> None:
+        if delete_downloaded_track(track_id):
+            self._downloaded_music = list_downloaded_tracks()
+            self.downloadedMusicChanged.emit()
+            # Also update search results flag
+            updated_results = []
+            for r in self._music_results:
+                if r.get("id") == track_id:
+                    nr = dict(r)
+                    nr["downloaded"] = False
+                    nr["file_path"] = ""
+                    updated_results.append(nr)
+                else:
+                    updated_results.append(r)
+            self._music_results = updated_results
+            self.musicSearchChanged.emit()
+            self.toastMessage.emit("Deleted track from local music cache", False)

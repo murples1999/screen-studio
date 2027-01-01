@@ -420,7 +420,7 @@ class RingDaemon:
                 pass
         return round(total / (1024 * 1024), 1)
 
-    def _write_state(self, force: bool = False) -> None:
+    def _write_state(self, force: bool = False, stopped_override: bool | None = None) -> None:
         now = time.monotonic()
         if not force and now - self.last_state_write < 1.0:
             return
@@ -445,7 +445,7 @@ class RingDaemon:
                 "pid": os.getpid(),
                 "gsr_pid": self.gsr_proc.pid if self.gsr_proc else None,
                 "ffmpeg_pid": self.ff_proc.pid if self.ff_proc else None,
-                "stopped": self.stop_event.is_set(),
+                "stopped": self.stop_event.is_set() if stopped_override is None else stopped_override,
                 "started_monotonic": self.started_monotonic,
                 "anchor_monotonic": self.anchor_monotonic,
                 "buffered_seconds": buffered,
@@ -526,7 +526,8 @@ class RingDaemon:
                 req["end_monotonic"] = end_monotonic
                 req["manifest_path"] = str(manifest_path)
                 break
-        self._write_state(force=True)
+        # Keep stopped=False here during shutdown so webcam & audio daemons finish pairing cleanly before teardown
+        self._write_state(force=True, stopped_override=False)
 
     def _wait_and_save_clip(
         self,
@@ -751,7 +752,8 @@ class RingDaemon:
                     return {"ok": False, "error": "No active recording to stop."}
                 if self.active_recording.get("finalizing"):
                     return {"ok": False, "error": "Recording is already finalizing."}
-                self.active_recording["stop_monotonic"] = time.monotonic()
+                # Account for GSR -> FFmpeg pipeline latency (~3s), matching _wait_and_save_clip
+                self.active_recording["stop_monotonic"] = time.monotonic() + 3.0
                 self.active_recording["finalizing"] = True
                 clip_id = self.active_recording["clip_id"]
                 self._write_state(force=True)
@@ -827,7 +829,7 @@ class RingDaemon:
                     self.ff_proc.kill()
                     self.ff_proc.wait(timeout=2)
 
-        # Finalize any active recording so footage is NEVER lost on stop/logout!
+        # Finalize any active recording BEFORE marking state stopped so webcam & audio daemons see end_monotonic + manifest!
         with self.lock:
             self.rows = self._read_index()
             if self.active_recording:
@@ -842,7 +844,7 @@ class RingDaemon:
 
         self.gsr_log.close()
         self.ff_log.close()
-        self._write_state(force=True)
+        self._write_state(force=True, stopped_override=True)
         shutil.rmtree(self.run_dir, ignore_errors=True)
 
 

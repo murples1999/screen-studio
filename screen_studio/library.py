@@ -52,6 +52,23 @@ def default_project(clip: dict[str, Any]) -> dict[str, Any]:
             "volumes": volumes,
             "auto_level": True,
         },
+        "music": {
+            "enabled": False,
+            "track_id": "",
+            "title": "",
+            "artist": "",
+            "license": "",
+            "attribution": "",
+            "file_path": "",
+            "track_duration": 0.0,
+            "offset": 0.0,       # position on the RESULT clip timeline (seconds)
+            "trim_start": 0.0,   # start inside the music file (seconds)
+            "trim_end": 0.0,     # end inside the music file (seconds)
+            "volume": 0.35,      # 0.0 .. 1.5
+            "fade_in": 0.5,      # seconds
+            "fade_out": 1.0,     # seconds
+            "loop": False,       # repeat track across trimmed result span
+        },
         "captions": {
             "enabled": False,
             "source": "mic_discord",

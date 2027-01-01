@@ -113,6 +113,16 @@ ApplicationWindow {
                 ctx.beginPath(); ctx.arc(w * 0.28, h * 0.30, w * 0.14, 0, Math.PI * 2); ctx.stroke()
                 ctx.beginPath(); ctx.arc(w * 0.28, h * 0.70, w * 0.14, 0, Math.PI * 2); ctx.stroke()
                 ctx.beginPath(); ctx.moveTo(w * 0.40, h * 0.36); ctx.lineTo(w * 0.82, h * 0.72); ctx.moveTo(w * 0.40, h * 0.64); ctx.lineTo(w * 0.82, h * 0.28); ctx.stroke()
+            } else if (name === "music") {
+                ctx.beginPath(); ctx.arc(w * 0.28, h * 0.76, w * 0.13, 0, Math.PI * 2); ctx.fill()
+                ctx.beginPath(); ctx.arc(w * 0.72, h * 0.68, w * 0.13, 0, Math.PI * 2); ctx.fill()
+                ctx.beginPath()
+                ctx.moveTo(w * 0.40, h * 0.74); ctx.lineTo(w * 0.40, h * 0.24)
+                ctx.lineTo(w * 0.84, h * 0.16); ctx.lineTo(w * 0.84, h * 0.66)
+                ctx.stroke()
+            } else if (name === "search") {
+                ctx.beginPath(); ctx.arc(w * 0.44, h * 0.44, w * 0.26, 0, Math.PI * 2); ctx.stroke()
+                ctx.beginPath(); ctx.moveTo(w * 0.64, h * 0.64); ctx.lineTo(w * 0.86, h * 0.86); ctx.stroke()
             }
         }
     }
@@ -247,6 +257,10 @@ ApplicationWindow {
     property bool toastError: false
     property var pendingDeleteClip: null
     property string selectedExportPreset: "high_quality"
+    property string auditionTrackId: ""
+    property string musicBrowserTab: "search"   // "search" | "downloaded"
+    property string musicLicenseFilter: "all"   // "all" | "commercial" | "cc0"
+    property string musicLastQuery: ""
 
     readonly property var proj: studio.project || ({})
     readonly property var activeClip: studio.currentClip || ({})
@@ -261,6 +275,15 @@ ApplicationWindow {
     readonly property var cropCfg: proj.crop || ({x: 0.5, y: 0.5, zoom: 1.0})
     readonly property var wcCfg: proj.webcam || ({enabled: false, mode: "floating", shape: "circle", corner_radius: 0.16, border_mode: "none", border_color: "#FFFFFF", x: 0.08, y: 0.05, width: 0.30, split_ratio: 0.35, sync_offset: 0.0})
     readonly property var audioCfg: proj.audio || ({tracks: {mix: false, mic: true, discord: true, apps: true}, volumes: {}, auto_level: true})
+    readonly property var musicCfg: proj.music || ({enabled: false, track_id: "", title: "", artist: "", license: "", attribution: "", file_path: "", track_duration: 0, offset: 0, trim_start: 0, trim_end: 0, volume: 0.35, fade_in: 0.5, fade_out: 1.0, loop: false})
+    readonly property bool hasMusic: Boolean(musicCfg && musicCfg.file_path && String(musicCfg.file_path).length > 0)
+    readonly property bool musicEnabled: hasMusic && Boolean(musicCfg.enabled)
+    readonly property bool musicLoop: Boolean(musicCfg && musicCfg.loop)
+    readonly property real musicTrackDur: Math.max(0.1, Number(musicCfg.track_duration || 0))
+    readonly property real musicOffset: Math.max(0, Number(musicCfg.offset || 0))
+    readonly property real musicTrimStart: Math.max(0, Number(musicCfg.trim_start || 0))
+    readonly property real musicTrimEnd: Math.max(musicTrimStart + 0.1, Number(musicCfg.trim_end > 0 ? musicCfg.trim_end : Math.min(musicTrackDur, Math.max(0.5, trimEnd - trimStart))))
+    readonly property real musicClipLen: Math.max(0.1, musicTrimEnd - musicTrimStart)
     readonly property var capCfg: proj.captions || ({enabled: false, source: "mic", font_family: "Noto Sans", bold: true, x: 0.5, y: 0.78, font_size: 68, highlight_color: "#FFE600", text_color: "#FFFFFF", words_per_line: 3, segments: []})
 
     readonly property bool screenVisible: cropCfg.enabled !== false
@@ -353,6 +376,81 @@ ApplicationWindow {
         return (m < 10 ? "0" : "") + m + ":" + (r < 10 ? "0" : "") + r.toFixed(1)
     }
 
+    function syncMusicPlayer(forceSeek) {
+        if (!win.musicEnabled || win.timelineMode === "original") {
+            if (musicPreviewPlayer.playbackState === MediaPlayer.PlayingState) musicPreviewPlayer.pause()
+            return
+        }
+        var targetSrc = "file://" + String(musicCfg.file_path || "")
+        if (String(musicPreviewPlayer.source) !== targetSrc) {
+            musicPreviewPlayer.stop()
+            musicPreviewPlayer.source = targetSrc
+        }
+        var resSec = win.sourceToResultTime(mainPlayer.position / 1000.0)
+        var localT = resSec - win.musicOffset
+        var mLen = win.musicClipLen
+        if (localT >= -0.04 && localT < mLen - 0.02) {
+            var baseVol = Math.max(0.0, Math.min(1.5, Number(musicCfg.volume !== undefined ? musicCfg.volume : 0.35)))
+            var fi = Math.min(Number(musicCfg.fade_in !== undefined ? musicCfg.fade_in : 0.5), mLen * 0.45)
+            var fo = Math.min(Number(musicCfg.fade_out !== undefined ? musicCfg.fade_out : 1.0), mLen * 0.45)
+            var gain = 1.0
+            if (fi > 0.02 && localT < fi) gain *= Math.max(0.0, localT / fi)
+            if (fo > 0.02 && (mLen - localT) < fo) gain *= Math.max(0.0, (mLen - localT) / fo)
+            musicPreviewAudioOut.volume = baseVol * gain
+
+            var songSpan = Math.max(0.2, win.musicTrackDur - win.musicTrimStart)
+            var songPos = win.musicLoop
+                ? (win.musicTrimStart + (Math.max(0, localT) % songSpan))
+                : (win.musicTrimStart + Math.max(0, localT))
+            var targetMs = Math.max(0, Math.round(songPos * 1000))
+            if (mainPlayer.playbackState === MediaPlayer.PlayingState) {
+                if (musicPreviewPlayer.playbackState !== MediaPlayer.PlayingState) {
+                    musicPreviewPlayer.position = targetMs
+                    musicPreviewPlayer.play()
+                } else if (forceSeek || Math.abs(musicPreviewPlayer.position - targetMs) > 450) {
+                    musicPreviewPlayer.position = targetMs
+                }
+            } else {
+                if (musicPreviewPlayer.playbackState === MediaPlayer.PlayingState) musicPreviewPlayer.pause()
+                if (forceSeek) musicPreviewPlayer.position = targetMs
+            }
+        } else {
+            if (musicPreviewPlayer.playbackState === MediaPlayer.PlayingState) musicPreviewPlayer.pause()
+        }
+    }
+
+    function stopMusicAudition() {
+        musicAuditionPlayer.stop()
+        win.auditionTrackId = ""
+    }
+
+    function toggleMusicAudition(track) {
+        if (!track) return
+        var tid = String(track.id || "")
+        if (win.auditionTrackId === tid && musicAuditionPlayer.playbackState === MediaPlayer.PlayingState) {
+            win.stopMusicAudition()
+            return
+        }
+        win.pauseAllPlayers()
+        var src = (track.downloaded && track.file_path) ? ("file://" + track.file_path) : String(track.stream_url || "")
+        if (!src) return
+        musicAuditionPlayer.stop()
+        musicAuditionPlayer.source = src
+        win.auditionTrackId = tid
+        musicAuditionPlayer.play()
+    }
+
+    function openMusicBrowser() {
+        win.pauseAllPlayers()
+        studio.refreshDownloadedMusic()
+        musicDialog.open()
+        if (win.musicBrowserTab === "search" && (studio.musicResults || []).length === 0 && !studio.musicSearching) {
+            var q = win.musicLastQuery || "lofi"
+            musicSearchField.text = q
+            studio.searchMusic(q, win.musicLicenseFilter, 1)
+        }
+    }
+
     function syncSecondaryPlayers(forceAudio) {
         var posMs = mainPlayer.position
         if (webcamVisible && webcamPlayer.playbackState !== MediaPlayer.StoppedState) {
@@ -366,6 +464,7 @@ ApplicationWindow {
                 audioPreviewPlayer.position = posMs
             }
         }
+        syncMusicPlayer(forceAudio)
     }
 
     function keptSegments() {
@@ -472,7 +571,7 @@ ApplicationWindow {
     function pauseAllPlayers() {
         cutResumeTimer.stop()
         mainPlayer.playbackRate = 1.0
-        mainPlayer.pause(); webcamPlayer.pause(); audioPreviewPlayer.pause()
+        mainPlayer.pause(); webcamPlayer.pause(); audioPreviewPlayer.pause(); musicPreviewPlayer.pause()
         win.cutSkipTarget = -1
     }
 
@@ -481,6 +580,7 @@ ApplicationWindow {
         if (mainPlayer.playbackState === MediaPlayer.PlayingState) {
             pauseAllPlayers()
         } else {
+            win.stopMusicAudition()
             var cur = mainPlayer.position / 1000.0
             if (timelineMode === "original") {
                 if (cur >= clipDuration - 0.06) cur = 0
@@ -496,6 +596,7 @@ ApplicationWindow {
             mainPlayer.play()
             if (webcamVisible) webcamPlayer.play()
             if (studio.previewAudioUrl.length > 0) audioPreviewPlayer.play()
+            syncMusicPlayer(true)
         }
     }
 
@@ -560,6 +661,7 @@ ApplicationWindow {
         var list = displayAudioTracks()
         var names = []
         for (var i = 0; i < list.length; i++) if (t[list[i].id]) names.push(list[i].label)
+        if (win.musicEnabled) names.push("Music")
         return names.length > 0 ? names.join(" + ") : "Muted"
     }
 
@@ -576,7 +678,7 @@ ApplicationWindow {
     Shortcut { sequence: "O"; onActivated: if (win.activeView === "editor") win.patchProject({trim_end: Number((mainPlayer.position / 1000.0).toFixed(2))}) }
 
     function loadActiveClipMedia() {
-        mainPlayer.stop(); webcamPlayer.stop(); audioPreviewPlayer.stop()
+        mainPlayer.stop(); webcamPlayer.stop(); audioPreviewPlayer.stop(); musicPreviewPlayer.stop()
         mainPlayer.source = activeClip.screen_path ? ("file://" + activeClip.screen_path) : ""
         if (activeClip.screen_path) {
             mainPlayer.pause()
@@ -588,6 +690,12 @@ ApplicationWindow {
             audioPreviewPlayer.source = studio.previewAudioUrl
             audioPreviewPlayer.position = Math.round(win.trimStart * 1000)
             audioPreviewPlayer.pause()
+        }
+        if (win.musicEnabled && musicCfg.file_path) {
+            musicPreviewPlayer.source = "file://" + musicCfg.file_path
+            musicPreviewPlayer.pause()
+        } else {
+            musicPreviewPlayer.source = ""
         }
     }
 
@@ -644,6 +752,13 @@ ApplicationWindow {
         }
         function onToastMessage(msg, isErr) { win.toastMsg = msg; win.toastError = isErr; toastTimer.restart() }
         function onExportFinished(outPath, summary) { win.lastExportPath = outPath }
+        function onProjectChanged() { win.syncMusicPlayer(true) }
+        function onMusicTrackApplied() {
+            win.stopMusicAudition()
+            musicDialog.close()
+            win.timelineMode = "result"
+            win.syncMusicPlayer(true)
+        }
     }
 
     Timer { id: toastTimer; interval: 4500; onTriggered: win.toastMsg = "" }
@@ -657,6 +772,7 @@ ApplicationWindow {
             mainPlayer.play()
             if (win.webcamVisible) webcamPlayer.play()
             if (studio.previewAudioUrl.length > 0) audioPreviewPlayer.play()
+            win.syncMusicPlayer(true)
         }
     }
 
@@ -710,6 +826,7 @@ ApplicationWindow {
                         mainPlayer.pause()
                         webcamPlayer.pause()
                         audioPreviewPlayer.pause()
+                        musicPreviewPlayer.pause()
                         mainPlayer.position = targetMs
                         audioPreviewPlayer.position = targetMs
                         if (win.webcamVisible) {
@@ -747,6 +864,27 @@ ApplicationWindow {
     MediaPlayer {
         id: audioPreviewPlayer
         audioOutput: AudioOutput { device: mediaDevices.defaultAudioOutput; volume: 1.0 }
+    }
+
+    // Dedicated live background music preview player (synced to Result timeline!)
+    MediaPlayer {
+        id: musicPreviewPlayer
+        audioOutput: AudioOutput { id: musicPreviewAudioOut; device: mediaDevices.defaultAudioOutput; volume: 0.35 }
+        onMediaStatusChanged: {
+            if (mediaStatus === MediaPlayer.EndOfMedia && win.musicLoop && win.musicEnabled && mainPlayer.playbackState === MediaPlayer.PlayingState) {
+                position = Math.max(0, Math.round(win.musicTrimStart * 1000))
+                play()
+            }
+        }
+    }
+
+    // Audition player for previewing songs inside the Royalty-Free Music Library
+    MediaPlayer {
+        id: musicAuditionPlayer
+        audioOutput: AudioOutput { device: mediaDevices.defaultAudioOutput; volume: 0.75 }
+        onMediaStatusChanged: {
+            if (mediaStatus === MediaPlayer.EndOfMedia) win.auditionTrackId = ""
+        }
     }
 
     MediaPlayer {
@@ -1955,13 +2093,15 @@ ApplicationWindow {
                             }
                         }
 
-                        // Redesigned 4-Mode Waveform Timeline Dock (Track on Top, Transport + Mode Bar Underneath)
+                        // Redesigned 4-Mode Waveform Timeline Dock (Track on Top, Optional Music Track, Transport + Mode Bar Underneath)
                         Rectangle {
-                            Layout.fillWidth: true; Layout.preferredHeight: 112; radius: 14
+                            Layout.fillWidth: true
+                            Layout.preferredHeight: (win.hasMusic && win.timelineMode === "result") ? 158 : 112
+                            radius: 14
                             color: win.bgPanel; border.color: win.borderSubtle; border.width: 1
 
                             ColumnLayout {
-                                anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; anchors.topMargin: 10; anchors.bottomMargin: 10; spacing: 9
+                                anchors.fill: parent; anchors.leftMargin: 14; anchors.rightMargin: 14; anchors.topMargin: 10; anchors.bottomMargin: 10; spacing: 7
 
                                 // TOP: Mode-Aware Waveform + Trim / Cut Interactive Track
                                 Item {
@@ -2130,6 +2270,7 @@ ApplicationWindow {
                                                 mainPlayer.play()
                                                 if (webcamVisible) webcamPlayer.play()
                                                 if (studio.previewAudioUrl.length > 0) audioPreviewPlayer.play()
+                                                win.syncMusicPlayer(true)
                                             }
                                         }
                                     }
@@ -2311,6 +2452,297 @@ ApplicationWindow {
                                     }
                                 }
 
+                                // SECOND TIMELINE: Background Music Track (aligned 1:1 with Result Clip!)
+                                Item {
+                                    id: musicTimelineTrack
+                                    visible: win.hasMusic && win.timelineMode === "result"
+                                    Layout.fillWidth: true; Layout.preferredHeight: 40
+
+                                    property bool dragBody: false
+                                    property bool dragLeft: false
+                                    property bool dragRight: false
+                                    property real liveOffset: 0.0
+                                    property real liveTrimStart: 0.0
+                                    property real liveTrimEnd: 0.0
+
+                                    readonly property real resDur: Math.max(0.1, timelineTrack.resDur)
+                                    readonly property real effOffset: (dragBody || dragLeft || dragRight) ? liveOffset : win.musicOffset
+                                    readonly property real effTrimStart: (dragBody || dragLeft || dragRight) ? liveTrimStart : win.musicTrimStart
+                                    readonly property real effTrimEnd: (dragBody || dragLeft || dragRight) ? liveTrimEnd : win.musicTrimEnd
+                                    readonly property real effLen: Math.max(0.2, Math.min(resDur - effOffset, effTrimEnd - effTrimStart))
+                                    readonly property real blockX: Math.max(0, Math.min(width - 20, (effOffset / resDur) * width))
+                                    readonly property real blockW: Math.max(28, Math.min(width - blockX, (effLen / resDur) * width))
+
+                                    // Rail base
+                                    Rectangle {
+                                        anchors.fill: parent; radius: 8
+                                        color: win.bgBase; border.color: win.borderSubtle; border.width: 1
+                                    }
+
+                                    // Click empty rail to scrub Result timeline
+                                    MouseArea {
+                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                        onPressed: function(m) {
+                                            var frac = Math.max(0, Math.min(1, m.x / Math.max(1, width)))
+                                            win.seekTo(win.resultToSourceTime(frac * musicTimelineTrack.resDur), false)
+                                        }
+                                        onPositionChanged: function(m) {
+                                            if (!pressed) return
+                                            var frac = Math.max(0, Math.min(1, m.x / Math.max(1, width)))
+                                            win.seekTo(win.resultToSourceTime(frac * musicTimelineTrack.resDur), false)
+                                        }
+                                    }
+
+                                    // Draggable & Trimmable Music Clip Block
+                                    Item {
+                                        id: musicBlock
+                                        x: musicTimelineTrack.blockX
+                                        y: 2
+                                        width: musicTimelineTrack.blockW
+                                        height: musicTimelineTrack.height - 4
+                                        z: 5
+                                        opacity: win.musicEnabled ? 1.0 : 0.45
+
+                                        Rectangle {
+                                            anchors.fill: parent; radius: 6
+                                            color: "#2210B981"
+                                            border.color: (musicTimelineTrack.dragBody || musicTimelineTrack.dragLeft || musicTimelineTrack.dragRight) ? "#34D399" : "#10B981"
+                                            border.width: 1.5
+                                        }
+
+                                        // Real Music Waveform Canvas (sliced to [effTrimStart .. effTrimEnd])
+                                        Canvas {
+                                            id: musicWaveformCanvas
+                                            anchors.fill: parent; anchors.leftMargin: 6; anchors.rightMargin: 6; anchors.topMargin: 2; anchors.bottomMargin: 2
+                                            onWidthChanged: requestPaint()
+                                            onHeightChanged: requestPaint()
+                                            Connections {
+                                                target: studio
+                                                function onMusicWaveformChanged() { musicWaveformCanvas.requestPaint() }
+                                                function onThemeChanged() { musicWaveformCanvas.requestPaint() }
+                                            }
+                                            Connections {
+                                                target: win
+                                                function onMusicTrimStartChanged() { musicWaveformCanvas.requestPaint() }
+                                                function onMusicTrimEndChanged() { musicWaveformCanvas.requestPaint() }
+                                                function onMusicOffsetChanged() { musicWaveformCanvas.requestPaint() }
+                                                function onMusicEnabledChanged() { musicWaveformCanvas.requestPaint() }
+                                                function onMusicLoopChanged() { musicWaveformCanvas.requestPaint() }
+                                            }
+                                            Connections {
+                                                target: musicTimelineTrack
+                                                function onLiveOffsetChanged() { musicWaveformCanvas.requestPaint() }
+                                                function onLiveTrimStartChanged() { musicWaveformCanvas.requestPaint() }
+                                                function onLiveTrimEndChanged() { musicWaveformCanvas.requestPaint() }
+                                            }
+                                            onPaint: {
+                                                var ctx = getContext("2d")
+                                                ctx.reset()
+                                                var env = studio.musicWaveformEnvelope || []
+                                                var w = width, h = height, mid = h / 2
+                                                if (w < 4 || h < 4) return
+                                                var barW = 2, gap = 2, stride = barW + gap
+                                                var nBars = Math.max(1, Math.floor(w / stride))
+                                                var trackDur = Math.max(0.1, win.musicTrackDur)
+                                                var ts = musicTimelineTrack.effTrimStart
+                                                var span = Math.max(0.1, musicTimelineTrack.effLen)
+                                                var songSpan = Math.max(0.2, trackDur - ts)
+
+                                                ctx.fillStyle = "#34D399"
+                                                ctx.globalAlpha = 0.72
+                                                for (var i = 0; i < nBars; i++) {
+                                                    var f = (i + 0.5) / nBars
+                                                    var localSec = f * span
+                                                    var songSec = win.musicLoop ? (ts + (localSec % songSpan)) : (ts + localSec)
+                                                    var amp = 0.18
+                                                    if (env.length > 0) {
+                                                        var idx = Math.max(0, Math.min(env.length - 1, Math.floor((songSec / trackDur) * env.length)))
+                                                        amp = Math.max(0.08, Number(env[idx] || 0))
+                                                    }
+                                                    var bh = Math.max(3, amp * (h - 6))
+                                                    ctx.fillRect(i * stride, mid - bh / 2, barW, bh)
+                                                }
+
+                                                // Draw subtle loop-seam markers where each repeat restarts
+                                                if (win.musicLoop && span > songSpan + 0.1) {
+                                                    ctx.fillStyle = "#A7F3D0"
+                                                    ctx.globalAlpha = 0.55
+                                                    for (var ls = songSpan; ls < span - 0.05; ls += songSpan) {
+                                                        var lx = (ls / span) * w
+                                                        ctx.fillRect(lx - 0.5, 2, 1.5, h - 4)
+                                                    }
+                                                }
+
+                                                // Subtle fade-in / fade-out visual ramps
+                                                var fi = Math.min(Number(win.musicCfg.fade_in || 0), span * 0.45)
+                                                var fo = Math.min(Number(win.musicCfg.fade_out || 0), span * 0.45)
+                                                ctx.fillStyle = "#000000"
+                                                ctx.globalAlpha = 0.28
+                                                if (fi > 0.05) {
+                                                    var fiW = (fi / span) * w
+                                                    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(fiW, 0); ctx.lineTo(0, h); ctx.closePath(); ctx.fill()
+                                                }
+                                                if (fo > 0.05) {
+                                                    var foW = (fo / span) * w
+                                                    ctx.beginPath(); ctx.moveTo(w, 0); ctx.lineTo(w - foW, 0); ctx.lineTo(w, h); ctx.closePath(); ctx.fill()
+                                                }
+                                            }
+                                        }
+
+                                        // Drag body to reposition music along Result timeline
+                                        MouseArea {
+                                            id: musicBodyMa
+                                            anchors.fill: parent; anchors.leftMargin: 8; anchors.rightMargin: 8
+                                            hoverEnabled: true; cursorShape: musicTimelineTrack.dragBody ? Qt.ClosedHandCursor : Qt.OpenHandCursor
+                                            property real startX: 0
+                                            property real origOffset: 0
+                                            onPressed: function(m) {
+                                                win.pauseAllPlayers()
+                                                var pt = mapToItem(musicTimelineTrack, m.x, m.y)
+                                                musicTimelineTrack.dragBody = true
+                                                startX = pt.x
+                                                origOffset = win.musicOffset
+                                                musicTimelineTrack.liveOffset = origOffset
+                                                musicTimelineTrack.liveTrimStart = win.musicTrimStart
+                                                musicTimelineTrack.liveTrimEnd = win.musicTrimEnd
+                                            }
+                                            onPositionChanged: function(m) {
+                                                if (!pressed) return
+                                                var pt = mapToItem(musicTimelineTrack, m.x, m.y)
+                                                var dt = ((pt.x - startX) / Math.max(1, musicTimelineTrack.width)) * musicTimelineTrack.resDur
+                                                var clipLen = Math.max(0.2, musicTimelineTrack.liveTrimEnd - musicTimelineTrack.liveTrimStart)
+                                                var maxOff = Math.max(0.0, musicTimelineTrack.resDur - Math.min(clipLen, musicTimelineTrack.resDur))
+                                                var nextOff = Math.max(0.0, Math.min(maxOff, origOffset + dt))
+                                                if (nextOff < 0.15) nextOff = 0.0
+                                                if (Math.abs(nextOff - maxOff) < 0.15) nextOff = maxOff
+                                                musicTimelineTrack.liveOffset = nextOff
+                                            }
+                                            onReleased: {
+                                                var finalOff = Number(musicTimelineTrack.liveOffset.toFixed(2))
+                                                musicTimelineTrack.dragBody = false
+                                                win.patchProject({music: {offset: finalOff}})
+                                            }
+                                        }
+
+                                        // Left Trim Handle (trims music start & adjusts offset together)
+                                        Rectangle {
+                                            anchors.left: parent.left; anchors.top: parent.top; anchors.bottom: parent.bottom
+                                            width: 7; radius: 4; color: "#10B981"; z: 7
+                                            Rectangle { anchors.centerIn: parent; width: 1.5; height: 12; radius: 1; color: "#052E16" }
+                                            MouseArea {
+                                                anchors.fill: parent; cursorShape: Qt.SizeHorCursor
+                                                property real startX: 0; property real origOff: 0; property real origTS: 0; property real origTE: 0
+                                                onPressed: function(m) {
+                                                    win.pauseAllPlayers()
+                                                    var pt = mapToItem(musicTimelineTrack, m.x, m.y)
+                                                    musicTimelineTrack.dragLeft = true
+                                                    startX = pt.x
+                                                    origOff = win.musicOffset
+                                                    origTS = win.musicTrimStart
+                                                    origTE = win.musicTrimEnd
+                                                    musicTimelineTrack.liveOffset = origOff
+                                                    musicTimelineTrack.liveTrimStart = origTS
+                                                    musicTimelineTrack.liveTrimEnd = origTE
+                                                }
+                                                onPositionChanged: function(m) {
+                                                    if (!pressed) return
+                                                    var pt = mapToItem(musicTimelineTrack, m.x, m.y)
+                                                    var dt = ((pt.x - startX) / Math.max(1, musicTimelineTrack.width)) * musicTimelineTrack.resDur
+                                                    // Clamp dt so offset >= 0, trim_start >= 0, trim_start < trackDur - 0.3, and remaining length >= 0.3s
+                                                    var minDt = Math.max(-origOff, -origTS)
+                                                    var maxDt = Math.min((origTE - origTS) - 0.3, (win.musicTrackDur - origTS) - 0.3)
+                                                    var cdt = Math.max(minDt, Math.min(maxDt, dt))
+                                                    musicTimelineTrack.liveOffset = Math.max(0.0, origOff + cdt)
+                                                    musicTimelineTrack.liveTrimStart = Math.max(0.0, origTS + cdt)
+                                                }
+                                                onReleased: {
+                                                    var fo = Number(musicTimelineTrack.liveOffset.toFixed(2))
+                                                    var fts = Number(musicTimelineTrack.liveTrimStart.toFixed(2))
+                                                    musicTimelineTrack.dragLeft = false
+                                                    win.patchProject({music: {offset: fo, trim_start: fts}})
+                                                }
+                                            }
+                                        }
+
+                                        // Right Trim Handle (trims or extends music end)
+                                        Rectangle {
+                                            anchors.right: parent.right; anchors.top: parent.top; anchors.bottom: parent.bottom
+                                            width: 7; radius: 4; color: "#10B981"; z: 7
+                                            Rectangle { anchors.centerIn: parent; width: 1.5; height: 12; radius: 1; color: "#052E16" }
+                                            MouseArea {
+                                                anchors.fill: parent; cursorShape: Qt.SizeHorCursor
+                                                property real startX: 0; property real origTE: 0
+                                                onPressed: function(m) {
+                                                    win.pauseAllPlayers()
+                                                    var pt = mapToItem(musicTimelineTrack, m.x, m.y)
+                                                    musicTimelineTrack.dragRight = true
+                                                    startX = pt.x
+                                                    origTE = win.musicTrimEnd
+                                                    musicTimelineTrack.liveOffset = win.musicOffset
+                                                    musicTimelineTrack.liveTrimStart = win.musicTrimStart
+                                                    musicTimelineTrack.liveTrimEnd = origTE
+                                                }
+                                                onPositionChanged: function(m) {
+                                                    if (!pressed) return
+                                                    var pt = mapToItem(musicTimelineTrack, m.x, m.y)
+                                                    var dt = ((pt.x - startX) / Math.max(1, musicTimelineTrack.width)) * musicTimelineTrack.resDur
+                                                    var maxTeByClip = musicTimelineTrack.liveTrimStart + Math.max(0.3, musicTimelineTrack.resDur - musicTimelineTrack.liveOffset)
+                                                    var maxTe = win.musicLoop ? maxTeByClip : Math.min(win.musicTrackDur, maxTeByClip)
+                                                    var minTe = musicTimelineTrack.liveTrimStart + 0.3
+                                                    musicTimelineTrack.liveTrimEnd = Math.max(minTe, Math.min(maxTe, origTE + dt))
+                                                }
+                                                onReleased: {
+                                                    var fte = Number(musicTimelineTrack.liveTrimEnd.toFixed(2))
+                                                    musicTimelineTrack.dragRight = false
+                                                    win.patchProject({music: {trim_end: fte}})
+                                                }
+                                            }
+                                        }
+
+                                        // Title + Timing Pill Overlay
+                                        Rectangle {
+                                            visible: musicBlock.width >= 90
+                                            anchors.left: parent.left; anchors.leftMargin: 10
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            height: 20; radius: 5; z: 6
+                                            width: Math.min(musicBlock.width - 36, musicBadgeRow.implicitWidth + 10)
+                                            color: "#CC09090B"
+                                            RowLayout {
+                                                id: musicBadgeRow
+                                                anchors.fill: parent; anchors.leftMargin: 5; anchors.rightMargin: 5; spacing: 4
+                                                VectorIcon { name: "music"; iconColor: "#34D399"; implicitWidth: 10; implicitHeight: 10 }
+                                                Text {
+                                                    text: (win.musicLoop ? "↻ " : "") + String(win.musicCfg.title || "Music")
+                                                    color: "#FFFFFF"; font.pixelSize: 10; font.bold: true
+                                                    elide: Text.ElideRight; Layout.fillWidth: true
+                                                }
+                                                Text {
+                                                    visible: musicBlock.width >= 180
+                                                    text: win.fmtTime(musicTimelineTrack.effOffset) + "–" + win.fmtTime(musicTimelineTrack.effOffset + musicTimelineTrack.effLen)
+                                                    color: "#A7F3D0"; font.family: win.monoFont; font.pixelSize: 9
+                                                }
+                                            }
+                                        }
+
+                                        // Quick remove music button on block
+                                        Rectangle {
+                                            width: 16; height: 16; radius: 8
+                                            anchors.top: parent.top; anchors.right: parent.right; anchors.topMargin: 2; anchors.rightMargin: 9
+                                            color: musDelMa.containsMouse ? win.danger : "#CC111111"
+                                            border.color: musDelMa.containsMouse ? win.danger : "#55FFFFFF"; border.width: 1; z: 8
+                                            visible: musicBlock.width >= 48
+                                            VectorIcon { anchors.centerIn: parent; name: "close"; iconColor: "#FFFFFF"; implicitWidth: 8; implicitHeight: 8 }
+                                            MouseArea { id: musDelMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: studio.removeMusicFromProject() }
+                                        }
+                                    }
+
+                                    // Synchronized Playhead Needle across Music Timeline
+                                    Rectangle {
+                                        x: Math.max(0, Math.min(musicTimelineTrack.width - 2, timelineTrack.playPx)) - 1
+                                        y: 0; width: 2; height: parent.height; color: win.textPrimary; z: 12
+                                    }
+                                }
+
                                 // BOTTOM: Left Transport + Timecode | Centered Cut/Trim Actions | Right 4-Mode Toolbar
                                 Item {
                                     Layout.fillWidth: true; Layout.preferredHeight: 30
@@ -2345,6 +2777,16 @@ ApplicationWindow {
                                     // Centered Contextual Mode Actions
                                     RowLayout {
                                         anchors.centerIn: parent; spacing: 8
+
+                                        StudioButton {
+                                            visible: win.timelineMode === "result"
+                                            iconName: "music"
+                                            text: win.hasMusic ? "Change Music" : "+ Music"
+                                            implicitHeight: 26; fontSize: 11
+                                            variant: win.hasMusic ? "ghost" : "secondary"
+                                            enabled: win.hasActiveClip
+                                            onClicked: win.openMusicBrowser()
+                                        }
 
                                         StudioButton {
                                             visible: win.timelineMode === "trim" && (win.trimStart > 0.05 || win.trimEnd < win.clipDuration - 0.05)
@@ -2727,6 +3169,167 @@ ApplicationWindow {
                                                             v[modelData.id] = Number(value.toFixed(2))
                                                             win.patchProject({audio: {volumes: v}})
                                                         }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Background Music Track Section (inside Audio Card)
+                                    Rectangle { Layout.fillWidth: true; height: 1; color: win.borderSubtle; Layout.topMargin: 2 }
+
+                                    RowLayout {
+                                        Layout.fillWidth: true; spacing: 6
+                                        VectorIcon { name: "music"; iconColor: win.hasMusic ? "#34D399" : win.textMuted; implicitWidth: 14; implicitHeight: 14 }
+                                        Text { text: "Background Music"; color: win.textPrimary; font.pixelSize: 13; font.bold: true }
+                                        Item { Layout.fillWidth: true }
+                                        StudioButton {
+                                            visible: win.hasMusic
+                                            text: "Change"; implicitHeight: 22; fontSize: 10; variant: "ghost"
+                                            onClicked: win.openMusicBrowser()
+                                        }
+                                        StudioButton {
+                                            visible: win.hasMusic
+                                            text: "Remove"; implicitHeight: 22; fontSize: 10; variant: "ghost"
+                                            onClicked: studio.removeMusicFromProject()
+                                        }
+                                    }
+
+                                    StudioButton {
+                                        visible: !win.hasMusic
+                                        Layout.fillWidth: true; implicitHeight: 34
+                                        iconName: "music"; text: "Browse Royalty-Free Music"; variant: "secondary"
+                                        enabled: win.hasActiveClip
+                                        onClicked: win.openMusicBrowser()
+                                    }
+
+                                    Rectangle {
+                                        visible: win.hasMusic
+                                        Layout.fillWidth: true
+                                        implicitHeight: musCardCol.implicitHeight + 16
+                                        radius: 10; color: win.bgCard
+                                        border.color: win.musicEnabled ? "#10B981" : win.borderSubtle; border.width: 1
+
+                                        ColumnLayout {
+                                            id: musCardCol
+                                            anchors.fill: parent; anchors.margins: 10; spacing: 6
+
+                                            RowLayout {
+                                                Layout.fillWidth: true; spacing: 8
+                                                ColumnLayout {
+                                                    Layout.fillWidth: true; spacing: 1
+                                                    Text {
+                                                        text: String(win.musicCfg.title || "Music Track")
+                                                        color: win.musicEnabled ? win.textPrimary : win.textMuted
+                                                        font.pixelSize: 12; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true
+                                                    }
+                                                    Text {
+                                                        text: (win.musicCfg.artist ? String(win.musicCfg.artist) : "Unknown Artist") + (win.musicCfg.license ? (" · " + win.musicCfg.license) : "")
+                                                        color: win.textMuted; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true
+                                                    }
+                                                }
+                                                Text {
+                                                    readonly property real mVol: Number(win.musicCfg.volume !== undefined ? win.musicCfg.volume : 0.35)
+                                                    text: win.musicEnabled ? (Math.round(mVol * 100) + "%") : "MUTED"
+                                                    color: win.musicEnabled ? "#34D399" : win.danger
+                                                    font.family: win.monoFont; font.pixelSize: 10
+                                                }
+                                                Rectangle {
+                                                    width: 18; height: 18; radius: 9
+                                                    color: win.musicEnabled ? "#3310B981" : "transparent"
+                                                    border.color: win.musicEnabled ? "#10B981" : win.borderStrong; border.width: 1
+                                                    Rectangle { anchors.centerIn: parent; width: 8; height: 8; radius: 4; color: win.musicEnabled ? "#10B981" : "transparent" }
+                                                    MouseArea {
+                                                        anchors.fill: parent; cursorShape: Qt.PointingHandCursor
+                                                        onClicked: win.patchProject({music: {enabled: !win.musicEnabled}})
+                                                    }
+                                                }
+                                            }
+
+                                            // Volume Slider
+                                            StudioSlider {
+                                                Layout.fillWidth: true; implicitHeight: 16
+                                                enabled: win.musicEnabled; opacity: win.musicEnabled ? 1.0 : 0.35
+                                                from: 0.0; to: 1.5; stepSize: 0.05
+                                                value: Number(win.musicCfg.volume !== undefined ? win.musicCfg.volume : 0.35)
+                                                onMoved: { musicPreviewAudioOut.volume = value }
+                                                onPressedChanged: {
+                                                    if (!pressed) win.patchProject({music: {volume: Number(value.toFixed(2))}})
+                                                }
+                                            }
+
+                                            // Song Start Offset (Slip Edit: pick which section of a longer song plays!)
+                                            ColumnLayout {
+                                                visible: win.musicTrackDur > win.musicClipLen + 0.5
+                                                Layout.fillWidth: true; spacing: 2
+                                                RowLayout {
+                                                    Layout.fillWidth: true
+                                                    Text { text: "Song Section"; color: win.textMuted; font.pixelSize: 10 }
+                                                    Item { Layout.fillWidth: true }
+                                                    Text {
+                                                        text: win.fmtTime(win.musicTrimStart) + " – " + win.fmtTime(win.musicTrimEnd) + " / " + win.fmtTime(win.musicTrackDur)
+                                                        color: win.textMuted; font.family: win.monoFont; font.pixelSize: 10
+                                                    }
+                                                }
+                                                StudioSlider {
+                                                    Layout.fillWidth: true; implicitHeight: 16
+                                                    enabled: win.musicEnabled; opacity: win.musicEnabled ? 1.0 : 0.35
+                                                    from: 0.0
+                                                    to: Math.max(0.1, win.musicTrackDur - win.musicClipLen)
+                                                    stepSize: 0.25
+                                                    value: Math.min(to, win.musicTrimStart)
+                                                    onPressedChanged: {
+                                                        if (!pressed) {
+                                                            var ns = Number(value.toFixed(2))
+                                                            var ne = Number(Math.min(win.musicTrackDur, ns + win.musicClipLen).toFixed(2))
+                                                            win.patchProject({music: {trim_start: ns, trim_end: ne}})
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // Quick Loop + Fade In / Fade Out Controls
+                                            RowLayout {
+                                                Layout.fillWidth: true; spacing: 6
+                                                StudioButton {
+                                                    Layout.fillWidth: true; implicitHeight: 24; fontSize: 10
+                                                    variant: win.musicLoop ? "secondary" : "ghost"
+                                                    text: win.musicLoop ? "↻ Loop: On" : "↻ Loop: Off"
+                                                    onClicked: {
+                                                        var nextLoop = !win.musicLoop
+                                                        var patch = {loop: nextLoop}
+                                                        var maxEndForClip = win.musicTrimStart + Math.max(0.3, win.effectiveDuration() - win.musicOffset)
+                                                        if (nextLoop) {
+                                                            // If music ended at song duration before the clip ended, extend it to fill the clip!
+                                                            if (win.musicTrimEnd >= win.musicTrackDur - 0.25 && maxEndForClip > win.musicTrimEnd + 0.1) {
+                                                                patch.trim_end = Number(maxEndForClip.toFixed(2))
+                                                            }
+                                                        } else if (win.musicTrimEnd > win.musicTrackDur) {
+                                                            patch.trim_end = Number(Math.max(win.musicTrimStart + 0.3, win.musicTrackDur).toFixed(2))
+                                                        }
+                                                        win.patchProject({music: patch})
+                                                    }
+                                                }
+                                                StudioButton {
+                                                    Layout.fillWidth: true; implicitHeight: 24; fontSize: 10; variant: "ghost"
+                                                    readonly property real fi: Number(win.musicCfg.fade_in !== undefined ? win.musicCfg.fade_in : 0.5)
+                                                    text: "In: " + fi.toFixed(1) + "s"
+                                                    onClicked: {
+                                                        var opts = [0.0, 0.5, 1.5, 3.0]
+                                                        var next = opts[0]
+                                                        for (var i = 0; i < opts.length; i++) if (opts[i] > fi + 0.05) { next = opts[i]; break }
+                                                        win.patchProject({music: {fade_in: next}})
+                                                    }
+                                                }
+                                                StudioButton {
+                                                    Layout.fillWidth: true; implicitHeight: 24; fontSize: 10; variant: "ghost"
+                                                    readonly property real fo: Number(win.musicCfg.fade_out !== undefined ? win.musicCfg.fade_out : 1.0)
+                                                    text: "Out: " + fo.toFixed(1) + "s"
+                                                    onClicked: {
+                                                        var opts = [0.0, 1.0, 2.0, 4.0]
+                                                        var next = opts[0]
+                                                        for (var i = 0; i < opts.length; i++) if (opts[i] > fo + 0.05) { next = opts[i]; break }
+                                                        win.patchProject({music: {fade_out: next}})
                                                     }
                                                 }
                                             }
@@ -3208,6 +3811,320 @@ ApplicationWindow {
                 Item { Layout.fillWidth: true }
                 StudioButton { text: "Cancel"; variant: "secondary"; onClicked: deleteDialog.close() }
                 StudioButton { text: "Delete Permanently"; variant: "danger"; onClicked: { var t = win.pendingDeleteClip; deleteDialog.close(); if (t) studio.deleteClipById(t.clip_id); win.pendingDeleteClip = null } }
+            }
+        }
+    }
+
+    // ==================== ROYALTY-FREE MUSIC LIBRARY MODAL ====================
+    Popup {
+        id: musicDialog
+        anchors.centerIn: parent
+        width: Math.min(780, Math.max(540, win.width - 100))
+        height: Math.min(620, Math.max(460, win.height - 90))
+        padding: 0; modal: true
+        onClosed: win.stopMusicAudition()
+        Overlay.modal: Rectangle { color: "#AA000000" }
+        background: Rectangle { radius: 14; color: win.bgPanel; border.color: win.borderStrong; border.width: 1 }
+
+        ColumnLayout {
+            anchors.fill: parent; anchors.margins: 20; spacing: 12
+
+            // Header + Tabs (Search Online / Downloaded)
+            RowLayout {
+                Layout.fillWidth: true; spacing: 10
+                VectorIcon { name: "music"; iconColor: "#34D399"; implicitWidth: 18; implicitHeight: 18 }
+                ColumnLayout {
+                    spacing: 1
+                    Text { text: "Royalty-Free Music Library"; color: win.textPrimary; font.pixelSize: 16; font.bold: true }
+                    Text { text: "Openverse Creative Commons catalog · Stream, download & add straight to your timeline"; color: win.textMuted; font.pixelSize: 11 }
+                }
+                Item { Layout.fillWidth: true }
+
+                // Tab Switcher
+                Rectangle {
+                    height: 30; radius: 8; implicitWidth: musTabRow.implicitWidth + 6
+                    color: win.bgBase; border.color: win.borderSubtle; border.width: 1
+                    RowLayout {
+                        id: musTabRow; anchors.centerIn: parent; spacing: 2
+                        Repeater {
+                            model: [
+                                {id: "search", label: "Search Online"},
+                                {id: "downloaded", label: "Downloaded (" + (studio.downloadedMusic || []).length + ")"}
+                            ]
+                            delegate: Rectangle {
+                                implicitHeight: 24; implicitWidth: mtTxt.implicitWidth + 16; radius: 6
+                                readonly property bool act: win.musicBrowserTab === modelData.id
+                                color: act ? win.accentSoft : (mtMa.containsMouse ? win.bgCardHover : "transparent")
+                                border.color: act ? win.accent : "transparent"; border.width: 1
+                                Text { id: mtTxt; anchors.centerIn: parent; text: modelData.label; color: act ? win.accent : win.textMuted; font.pixelSize: 11; font.bold: act }
+                                MouseArea {
+                                    id: mtMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        win.musicBrowserTab = modelData.id
+                                        if (modelData.id === "downloaded") studio.refreshDownloadedMusic()
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle {
+                    width: 28; height: 28; radius: 14
+                    color: mCloseMa.containsMouse ? win.bgCardHover : "transparent"
+                    VectorIcon { anchors.centerIn: parent; name: "close"; iconColor: mCloseMa.containsMouse ? win.textPrimary : win.textMuted; implicitWidth: 12; implicitHeight: 12 }
+                    MouseArea { id: mCloseMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor; onClicked: musicDialog.close() }
+                }
+            }
+
+            // Search Controls + License Filter (visible on Search tab)
+            ColumnLayout {
+                visible: win.musicBrowserTab === "search"
+                Layout.fillWidth: true; spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+                    TextField {
+                        id: musicSearchField
+                        Layout.fillWidth: true; implicitHeight: 36
+                        placeholderText: "Search genres, moods, instruments, artists (e.g. lofi, synthwave, epic piano)…"
+                        placeholderTextColor: win.textMuted
+                        color: win.textPrimary; font.pixelSize: 12
+                        selectionColor: win.accent; selectedTextColor: win.accentText
+                        background: Rectangle { radius: 8; color: win.bgCard; border.color: musicSearchField.activeFocus ? win.accent : win.borderSubtle }
+                        HoverHandler { cursorShape: Qt.IBeamCursor }
+                        onAccepted: {
+                            win.musicLastQuery = text.trim()
+                            studio.searchMusic(win.musicLastQuery, win.musicLicenseFilter, 1)
+                        }
+                    }
+
+                    StudioButton {
+                        iconName: "search"; text: studio.musicSearching ? "Searching…" : "Search"
+                        implicitHeight: 36; variant: "primary"
+                        enabled: !studio.musicSearching
+                        onClicked: {
+                            win.musicLastQuery = musicSearchField.text.trim()
+                            studio.searchMusic(win.musicLastQuery, win.musicLicenseFilter, 1)
+                        }
+                    }
+                }
+
+                // Mood / Genre Chips + License Filter
+                RowLayout {
+                    Layout.fillWidth: true; spacing: 8
+
+                    Flickable {
+                        Layout.fillWidth: true; implicitHeight: 26
+                        contentWidth: moodRow.implicitWidth; clip: true
+                        Row {
+                            id: moodRow; spacing: 5
+                            Repeater {
+                                model: studio.musicMoods
+                                delegate: Rectangle {
+                                    height: 24; width: moodLbl.implicitWidth + 16; radius: 12
+                                    readonly property bool activeMood: musicSearchField.text.trim().toLowerCase() === String(modelData.query).toLowerCase()
+                                    color: activeMood ? win.accentSoft : (moodMa.containsMouse ? win.bgCardHover : win.bgCard)
+                                    border.color: activeMood ? win.accent : win.borderSubtle; border.width: 1
+                                    Text { id: moodLbl; anchors.centerIn: parent; text: modelData.label; color: activeMood ? win.accent : win.textMuted; font.pixelSize: 11; font.bold: activeMood }
+                                    MouseArea {
+                                        id: moodMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            musicSearchField.text = modelData.query
+                                            win.musicLastQuery = modelData.query
+                                            studio.searchMusic(modelData.query, win.musicLicenseFilter, 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // License Safety Toggle
+                    Rectangle {
+                        height: 26; radius: 7; implicitWidth: licRow.implicitWidth + 4
+                        color: win.bgBase; border.color: win.borderSubtle; border.width: 1
+                        RowLayout {
+                            id: licRow; anchors.centerIn: parent; spacing: 2
+                            Repeater {
+                                model: [
+                                    {id: "commercial", label: "Commercial Safe"},
+                                    {id: "cc0", label: "CC0"},
+                                    {id: "all", label: "All CC"}
+                                ]
+                                delegate: Rectangle {
+                                    implicitHeight: 20; implicitWidth: lTxt.implicitWidth + 12; radius: 5
+                                    readonly property bool act: win.musicLicenseFilter === modelData.id
+                                    color: act ? "#3310B981" : (lMa.containsMouse ? win.bgCardHover : "transparent")
+                                    border.color: act ? "#10B981" : "transparent"; border.width: 1
+                                    Text { id: lTxt; anchors.centerIn: parent; text: modelData.label; color: act ? "#34D399" : win.textMuted; font.pixelSize: 10; font.bold: act }
+                                    MouseArea {
+                                        id: lMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                        onClicked: {
+                                            win.musicLicenseFilter = modelData.id
+                                            studio.searchMusic(musicSearchField.text.trim(), win.musicLicenseFilter, 1)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Track Results List
+            Rectangle {
+                Layout.fillWidth: true; Layout.fillHeight: true; radius: 10
+                color: win.bgBase; border.color: win.borderSubtle; border.width: 1; clip: true
+
+                readonly property var activeList: win.musicBrowserTab === "downloaded" ? (studio.downloadedMusic || []) : (studio.musicResults || [])
+
+                // Empty / Loading / Error State
+                ColumnLayout {
+                    anchors.centerIn: parent; spacing: 8
+                    visible: parent.activeList.length === 0
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: {
+                            if (win.musicBrowserTab === "search" && studio.musicSearching) return "Searching royalty-free music catalog…"
+                            if (win.musicBrowserTab === "search" && studio.musicSearchError.length > 0) return studio.musicSearchError
+                            if (win.musicBrowserTab === "downloaded") return "No downloaded music yet — search online to download tracks."
+                            return "No tracks found. Try another keyword or switch license filter to All CC."
+                        }
+                        color: (win.musicBrowserTab === "search" && studio.musicSearchError.length > 0) ? win.danger : win.textMuted
+                        font.pixelSize: 12
+                    }
+                }
+
+                ListView {
+                    id: musicListView
+                    anchors.fill: parent; anchors.margins: 8; spacing: 6; clip: true
+                    model: parent.activeList
+                    ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                    delegate: Rectangle {
+                        width: musicListView.width; height: 58; radius: 9
+                        readonly property bool isAuditioning: win.auditionTrackId === String(modelData.id || "") && musicAuditionPlayer.playbackState === MediaPlayer.PlayingState
+                        readonly property bool isDownloading: studio.musicDownloadingId === String(modelData.id || "")
+                        readonly property bool isCurrentTrack: win.hasMusic && String(win.musicCfg.track_id || "") === String(modelData.id || "")
+                        color: isAuditioning ? win.accentSoft : (rowMa.containsMouse ? win.bgCardHover : win.bgCard)
+                        border.color: isAuditioning ? win.accent : (isCurrentTrack ? "#10B981" : win.borderSubtle); border.width: 1
+
+                        MouseArea { id: rowMa; anchors.fill: parent; hoverEnabled: true; acceptedButtons: Qt.NoButton }
+
+                        RowLayout {
+                            anchors.fill: parent; anchors.leftMargin: 10; anchors.rightMargin: 10; spacing: 10
+
+                            // Play / Pause Audition Button
+                            Rectangle {
+                                width: 34; height: 34; radius: 17
+                                color: isAuditioning ? win.accent : (audMa.containsMouse ? win.bgPanel : win.bgBase)
+                                border.color: isAuditioning ? win.accent : win.borderStrong; border.width: 1
+                                VectorIcon {
+                                    anchors.centerIn: parent
+                                    name: isAuditioning ? "pause" : "play"
+                                    iconColor: isAuditioning ? win.accentText : win.textPrimary
+                                    implicitWidth: 12; implicitHeight: 12
+                                }
+                                MouseArea {
+                                    id: audMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.toggleMusicAudition(modelData)
+                                }
+                            }
+
+                            // Track Title, Artist, License & Genres
+                            ColumnLayout {
+                                Layout.fillWidth: true; spacing: 3
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 6
+                                    Text {
+                                        text: String(modelData.title || "Untitled")
+                                        color: win.textPrimary; font.pixelSize: 12; font.bold: true
+                                        elide: Text.ElideRight; Layout.fillWidth: true
+                                    }
+                                    Rectangle {
+                                        visible: Boolean(modelData.license)
+                                        implicitHeight: 18; implicitWidth: licBadgeTxt.implicitWidth + 10; radius: 4
+                                        color: "#2210B981"; border.color: "#5510B981"; border.width: 1
+                                        Text { id: licBadgeTxt; anchors.centerIn: parent; text: String(modelData.license || ""); color: "#34D399"; font.pixelSize: 9; font.bold: true }
+                                    }
+                                }
+                                RowLayout {
+                                    Layout.fillWidth: true; spacing: 8
+                                    Text {
+                                        text: String(modelData.artist || "Unknown Artist")
+                                        color: win.textMuted; font.pixelSize: 11; elide: Text.ElideRight
+                                    }
+                                    Text {
+                                        visible: (modelData.genres || []).length > 0
+                                        text: "· " + (modelData.genres || []).join(", ")
+                                        color: win.textMuted; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true
+                                    }
+                                }
+                            }
+
+                            // Duration
+                            Text {
+                                text: Number(modelData.duration || 0) > 0 ? win.fmtClock(modelData.duration) : "—"
+                                color: win.textMuted; font.family: win.monoFont; font.pixelSize: 11
+                            }
+
+                            // Download & Add / Use Track Button
+                            StudioButton {
+                                implicitHeight: 30; fontSize: 11
+                                variant: isCurrentTrack ? "ghost" : (modelData.downloaded ? "secondary" : "primary")
+                                enabled: studio.musicDownloadingId.length === 0
+                                text: {
+                                    if (isDownloading) return "Downloading…"
+                                    if (isCurrentTrack) return "Active ✓"
+                                    return modelData.downloaded ? "Use Track" : "Download & Add"
+                                }
+                                onClicked: studio.downloadAndUseMusic(JSON.stringify(modelData), win.effectiveDuration())
+                            }
+
+                            // Delete cached file button (only on Downloaded tab)
+                            Rectangle {
+                                visible: win.musicBrowserTab === "downloaded"
+                                width: 24; height: 24; radius: 6
+                                color: dlDelMa.containsMouse ? win.dangerSoft : "transparent"
+                                border.color: dlDelMa.containsMouse ? win.danger : "transparent"; border.width: 1
+                                VectorIcon { anchors.centerIn: parent; name: "close"; iconColor: dlDelMa.containsMouse ? win.danger : win.textMuted; implicitWidth: 10; implicitHeight: 10 }
+                                MouseArea {
+                                    id: dlDelMa; anchors.fill: parent; hoverEnabled: true; cursorShape: Qt.PointingHandCursor
+                                    onClicked: {
+                                        if (win.auditionTrackId === String(modelData.id || "")) win.stopMusicAudition()
+                                        studio.deleteDownloadedMusic(String(modelData.id || ""))
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    footer: Item {
+                        width: musicListView.width
+                        height: (win.musicBrowserTab === "search" && studio.musicPage < studio.musicPageCount && (studio.musicResults || []).length > 0) ? 44 : 0
+                        visible: height > 0
+                        StudioButton {
+                            anchors.centerIn: parent
+                            text: studio.musicSearching ? "Loading…" : "Load More Tracks (Page " + (studio.musicPage + 1) + " of " + studio.musicPageCount + ")"
+                            variant: "secondary"; implicitHeight: 30; fontSize: 11
+                            enabled: !studio.musicSearching
+                            onClicked: studio.searchMusic(musicSearchField.text.trim(), win.musicLicenseFilter, studio.musicPage + 1)
+                        }
+                    }
+                }
+            }
+
+            // Footer
+            RowLayout {
+                Layout.fillWidth: true; spacing: 8
+                Text {
+                    text: win.musicBrowserTab === "search"
+                        ? (studio.musicResultCount > 0 ? ("Showing " + (studio.musicResults || []).length + " of " + studio.musicResultCount + "+ tracks · Downloaded tracks are cached locally for instant reuse") : "Powered by Openverse Creative Commons Audio")
+                        : "Stored in ~/.local/share/screen-studio/music"
+                    color: win.textMuted; font.pixelSize: 10; elide: Text.ElideRight; Layout.fillWidth: true
+                }
+                StudioButton { text: "Close"; variant: "secondary"; onClicked: musicDialog.close() }
             }
         }
     }

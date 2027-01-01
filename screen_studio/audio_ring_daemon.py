@@ -26,7 +26,7 @@ from .config import (
     load_settings,
 )
 from .ring_daemon import STATE_PATH
-from .storage import verify_recordings_root
+from .storage import update_clip_manifest_audio_tracks, verify_recordings_root
 
 FRIENDLY_NAMES = {
     "WEBRTC VoiceEngine": "Discord",
@@ -237,9 +237,10 @@ class AppStreamCapture:
         self.rows = rows
         return rows
 
-    def prune(self, cutoff: float) -> bool:
+    def prune(self, cutoff: float, protected_after: float | None = None) -> bool:
         self.read_rows()
-        keep = {r["path"].name for r in self.rows if r["end"] >= cutoff}
+        eff_cutoff = min(cutoff, protected_after) if protected_after is not None else cutoff
+        keep = {r["path"].name for r in self.rows if r["end"] >= eff_cutoff}
         for p in self.stream_dir.glob("seg_*.mka"):
             if p.name not in keep and any(r["path"].name == p.name for r in self.rows):
                 p.unlink(missing_ok=True)
@@ -249,38 +250,95 @@ class AppStreamCapture:
         return False
 
     def stop(self) -> None:
-        for proc in (self.pw_proc, self.ff_proc):
-            if proc and proc.poll() is None:
-                proc.terminate()
+        # Stop pw-cat first so FFmpeg sees EOF and flushes its final in-flight .mka segment cleanly!
+        if self.pw_proc and self.pw_proc.poll() is None:
+            self.pw_proc.terminate()
+            try:
+                self.pw_proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                self.pw_proc.kill()
+        if self.ff_proc and self.ff_proc.poll() is None:
+            try:
+                self.ff_proc.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                self.ff_proc.terminate()
                 try:
-                    proc.wait(timeout=3)
+                    self.ff_proc.wait(timeout=2)
                 except subprocess.TimeoutExpired:
-                    proc.kill()
+                    self.ff_proc.kill()
 
 
-def _export_app_audio(rows: list[dict[str, Any]], out_path: pathlib.Path) -> None:
-    concat_file = out_path.with_suffix(".concat.txt")
-    lines = ["ffconcat version 1.0"]
-    for r in rows:
-        dur = max(0.01, r["end"] - r["start"])
-        lines.append(f"file '{r['path'].as_posix()}'")
-        lines.append(f"duration {dur:.6f}")
-    concat_file.write_text("\n".join(lines) + "\n")
+def _export_app_audio(stream_rows: list[list[dict[str, Any]]], out_path: pathlib.Path) -> float:
+    """Export one or more PipeWire streams belonging to the same app into a single synced .mka.
+
+    - Single stream: lossless concat (-c:a copy).
+    - Multiple streams (concurrent or reopened mid-clip): concat each stream independently,
+      then mix in parallel with exact per-stream adelay offsets so concurrent streams NEVER
+      interleave into alternating 2-second dropouts!
+    Returns the earliest monotonic start timestamp across all streams.
+    """
+    non_empty = [sorted(rows, key=lambda r: r["start"]) for rows in stream_rows if rows]
+    if not non_empty:
+        raise RuntimeError("No audio segments to export")
+    app_start = min(rows[0]["start"] for rows in non_empty)
+
+    def _concat_one(rows: list[dict[str, Any]], dest: pathlib.Path) -> None:
+        concat_file = dest.with_suffix(".concat.txt")
+        lines = ["ffconcat version 1.0"]
+        for r in rows:
+            dur = max(0.01, r["end"] - r["start"])
+            lines.append(f"file '{r['path'].as_posix()}'")
+            lines.append(f"duration {dur:.6f}")
+        concat_file.write_text("\n".join(lines) + "\n")
+        try:
+            res = subprocess.run(
+                [
+                    "/usr/bin/ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
+                    "-f", "concat", "-safe", "0", "-i", str(concat_file),
+                    "-map", "0:a:0", "-c:a", "copy", "-f", "matroska", str(dest),
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            if res.returncode != 0:
+                raise RuntimeError(f"Per-app audio concat failed: {res.stderr[-300:]}")
+        finally:
+            concat_file.unlink(missing_ok=True)
+
+    if len(non_empty) == 1:
+        _concat_one(non_empty[0], out_path)
+        return app_start
+
+    # Multiple streams for the same app: concat each stream separately, then mix in parallel!
+    tmp_files: list[tuple[pathlib.Path, int]] = []
     try:
-        res = subprocess.run(
-            [
-                "/usr/bin/ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error",
-                "-f", "concat", "-safe", "0", "-i", str(concat_file),
-                "-map", "0:a:0", "-c:a", "copy", "-f", "matroska", str(out_path),
-            ],
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
+        for idx, rows in enumerate(non_empty):
+            tmp_p = out_path.with_name(f".{out_path.stem}_s{idx}_{uuid.uuid4().hex[:6]}.mka")
+            _concat_one(rows, tmp_p)
+            delay_ms = max(0, int(round((rows[0]["start"] - app_start) * 1000)))
+            tmp_files.append((tmp_p, delay_ms))
+
+        cmd = ["/usr/bin/ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error"]
+        parts: list[str] = []
+        labels: list[str] = []
+        for idx, (tmp_p, delay_ms) in enumerate(tmp_files):
+            cmd += ["-i", str(tmp_p)]
+            lbl = f"[s{idx}]"
+            ch = f"[{idx}:a:0]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo"
+            if delay_ms > 0:
+                ch += f",adelay={delay_ms}|{delay_ms}"
+            parts.append(f"{ch}{lbl}")
+            labels.append(lbl)
+        fc = ";".join(parts) + f";{''.join(labels)}amix=inputs={len(labels)}:duration=longest:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]"
+        cmd += ["-filter_complex", fc, "-map", "[aout]", "-c:a", "aac", "-b:a", "160k", "-f", "matroska", str(out_path)]
+        res = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
         if res.returncode != 0:
-            raise RuntimeError(f"Per-app audio concat failed: {res.stderr[-300:]}")
+            raise RuntimeError(f"Per-app multi-stream mix failed: {res.stderr[-300:]}")
+        return app_start
     finally:
-        concat_file.unlink(missing_ok=True)
+        for tmp_p, _ in tmp_files:
+            tmp_p.unlink(missing_ok=True)
 
 
 def main() -> None:
@@ -301,7 +359,164 @@ def main() -> None:
     active_streams: dict[int, AppStreamCapture] = {}
     retired_streams: list[AppStreamCapture] = []
     processed_clips: set[str] = set()
+    # Unbounded recording jobs (manual / retro): stage per-app .mka chunks to HDD so recordings have zero length limit!
+    recording_jobs: dict[str, dict[str, Any]] = {}
 
+    def _stage_job(job: dict[str, Any], streams: list[AppStreamCapture]) -> None:
+        start_m = float(job["start_monotonic"])
+        end_m = job["end_monotonic"]
+        stage_dir: pathlib.Path = job["stage_dir"]
+        for st in streams:
+            for r in st.read_rows():
+                if r["end"] <= start_m:
+                    continue
+                if end_m is not None and r["start"] >= float(end_m):
+                    continue
+                seg_key = f"{st.stream_dir.name}/{r['path'].name}"
+                if seg_key in job["staged_keys"]:
+                    continue
+                if not r["path"].exists():
+                    continue
+                app_stage = stage_dir / st.slug
+                app_stage.mkdir(mode=0o700, parents=True, exist_ok=True)
+                dst = app_stage / f"{st.stream_dir.name}_{r['path'].name}"
+                try:
+                    shutil.copy2(r["path"], dst)
+                except OSError:
+                    continue
+                job["staged_keys"].add(seg_key)
+                if st.slug not in job["by_app"]:
+                    job["by_app"][st.slug] = (st.label, {})
+                streams_map = job["by_app"][st.slug][1]
+                streams_map.setdefault(st.stream_dir.name, []).append({
+                    "path": dst,
+                    "start": r["start"],
+                    "end": r["end"],
+                })
+
+    def _finalize_audio_export(
+        clip_id: str,
+        manifest_path: pathlib.Path,
+        start_m: float,
+        by_app: dict[str, tuple[str, dict[str, list[dict[str, Any]]]]],
+        cfg: dict[str, Any],
+    ) -> None:
+        if not by_app or not manifest_path.exists():
+            return
+        storage = verify_recordings_root(cfg, create=True, check_space=False)
+        audio_dir = pathlib.Path(storage["root"]) / "Audio"
+        audio_dir.mkdir(mode=0o700, exist_ok=True)
+        attached: list[dict[str, Any]] = []
+        for slug, (label, streams_map) in sorted(by_app.items()):
+            valid_streams = [
+                [r for r in rows if r["path"].exists()]
+                for rows in streams_map.values()
+            ]
+            valid_streams = [rows for rows in valid_streams if rows]
+            if not valid_streams:
+                continue
+            out_file = audio_dir / f"{clip_id}_{slug}.mka"
+            app_start = _export_app_audio(valid_streams, out_file)
+            offset_s = round(max(0.0, app_start - start_m), 3)
+            attached.append({
+                "id": f"app_{slug}",
+                "label": label,
+                "external_file": f"Audio/{out_file.name}",
+                "offset_seconds": offset_s,
+            })
+        if attached:
+            update_clip_manifest_audio_tracks(manifest_path, attached)
+            print(f"Attached {len(attached)} isolated per-app tracks to {clip_id}", flush=True)
+
+    def _process_requests(state: dict[str, Any], cfg: dict[str, Any], final: bool = False) -> None:
+        all_streams = list(active_streams.values()) + retired_streams
+
+        # 1. Register / update unbounded recording jobs as soon as they start (end_monotonic is None)
+        for req in state.get("webcam_requests", []):
+            clip_id = req.get("clip_id")
+            manifest_str = req.get("manifest_path")
+            if not clip_id or not manifest_str or clip_id in processed_clips:
+                continue
+            end_m = req.get("end_monotonic")
+            if end_m is None and clip_id not in recording_jobs:
+                try:
+                    storage = verify_recordings_root(cfg, create=True, check_space=False)
+                    stage_dir = pathlib.Path(storage["root"]) / f".audio_staging_{clip_id}"
+                    stage_dir.mkdir(mode=0o700, exist_ok=True)
+                    recording_jobs[clip_id] = {
+                        "clip_id": clip_id,
+                        "manifest_path": pathlib.Path(manifest_str),
+                        "start_monotonic": float(req["start_monotonic"]),
+                        "end_monotonic": None,
+                        "stage_dir": stage_dir,
+                        "staged_keys": set(),
+                        "by_app": {},
+                    }
+                except Exception as exc:
+                    print(f"Could not init audio staging for {clip_id}: {exc}", flush=True)
+            elif clip_id in recording_jobs:
+                recording_jobs[clip_id]["start_monotonic"] = float(req["start_monotonic"])
+                recording_jobs[clip_id]["manifest_path"] = pathlib.Path(manifest_str)
+                if end_m is not None:
+                    recording_jobs[clip_id]["end_monotonic"] = float(end_m)
+
+        # 2. Continuously stage segments for all active unbounded recording jobs
+        for clip_id, job in list(recording_jobs.items()):
+            _stage_job(job, all_streams)
+            end_m = job["end_monotonic"]
+            manifest_path: pathlib.Path = job["manifest_path"]
+            ready = False
+            if end_m is not None and manifest_path.exists():
+                if final or time.monotonic() >= float(end_m) + 3.2:
+                    ready = True
+            elif final and manifest_path.exists():
+                ready = True
+            if ready:
+                processed_clips.add(clip_id)
+                finished = recording_jobs.pop(clip_id)
+                try:
+                    _finalize_audio_export(
+                        clip_id,
+                        finished["manifest_path"],
+                        float(finished["start_monotonic"]),
+                        finished["by_app"],
+                        cfg,
+                    )
+                except Exception as exc:
+                    print(f"Dynamic audio export failed for recording {clip_id}: {exc}", flush=True)
+                finally:
+                    shutil.rmtree(finished["stage_dir"], ignore_errors=True)
+
+        # 3. Handle short clips (and any bounded recording not previously staged)
+        for req in state.get("webcam_requests", []):
+            clip_id = req.get("clip_id")
+            end_m = req.get("end_monotonic")
+            manifest_str = req.get("manifest_path")
+            if not clip_id or end_m is None or not manifest_str or clip_id in processed_clips or clip_id in recording_jobs:
+                continue
+            manifest_path = pathlib.Path(manifest_str)
+            if not manifest_path.exists():
+                continue
+            if not final and time.monotonic() < float(end_m) + 3.2:
+                continue
+            processed_clips.add(clip_id)
+
+            start_m = float(req["start_monotonic"])
+            end_mf = float(end_m)
+            try:
+                by_app: dict[str, tuple[str, dict[str, list[dict[str, Any]]]]] = {}
+                for st in all_streams:
+                    matched = [r for r in st.read_rows() if r["end"] > start_m and r["start"] < end_mf]
+                    if not matched:
+                        continue
+                    if st.slug not in by_app:
+                        by_app[st.slug] = (st.label, {})
+                    by_app[st.slug][1].setdefault(st.stream_dir.name, []).extend(matched)
+                _finalize_audio_export(clip_id, manifest_path, start_m, by_app, cfg)
+            except Exception as exc:
+                print(f"Dynamic audio export failed for {clip_id}: {exc}", flush=True)
+
+    was_running = False
     try:
         while not ending.is_set():
             cfg = load_settings()
@@ -310,13 +525,23 @@ def main() -> None:
             window = max(60, int(cfg.get("replay_seconds", 600)))
 
             if not running:
-                for st in list(active_streams.values()):
-                    st.stop()
-                active_streams.clear()
-                retired_streams.clear()
-                ending.wait(1.0)
+                if was_running or active_streams or retired_streams or recording_jobs:
+                    # Flush all streams so final .mka segments close, then export any pending manual recordings!
+                    for st in list(active_streams.values()):
+                        st.stop()
+                    final_state = _read_json(STATE_PATH)
+                    _process_requests(final_state, cfg, final=True)
+                    # Clean up any abandoned staging dirs
+                    for job in list(recording_jobs.values()):
+                        shutil.rmtree(job["stage_dir"], ignore_errors=True)
+                    recording_jobs.clear()
+                    active_streams.clear()
+                    retired_streams.clear()
+                    was_running = False
+                ending.wait(0.5)
                 continue
 
+            was_running = True
             live_inputs = _list_active_audio_streams()
             live_serials = {item["serial"] for item in live_inputs}
             for item in live_inputs:
@@ -333,69 +558,23 @@ def main() -> None:
                     st.stop()
                     retired_streams.append(st)
 
+            _process_requests(state, cfg, final=False)
+
             cutoff = time.monotonic() - (window + 15)
             for st in active_streams.values():
                 st.prune(cutoff)
             retired_streams = [st for st in retired_streams if not st.prune(cutoff)]
 
-            all_streams = list(active_streams.values()) + retired_streams
-            for req in state.get("webcam_requests", []):
-                clip_id = req.get("clip_id")
-                end_m = req.get("end_monotonic")
-                manifest_str = req.get("manifest_path")
-                if not clip_id or end_m is None or not manifest_str or clip_id in processed_clips:
-                    continue
-                manifest_path = pathlib.Path(manifest_str)
-                if not manifest_path.exists():
-                    continue
-                if time.monotonic() < float(end_m) + 3.2:
-                    continue
-                processed_clips.add(clip_id)
-
-                start_m = float(req["start_monotonic"])
-                end_mf = float(end_m)
-                try:
-                    storage = verify_recordings_root(cfg, create=True, check_space=False)
-                    audio_dir = pathlib.Path(storage["root"]) / "Audio"
-                    audio_dir.mkdir(mode=0o700, exist_ok=True)
-
-                    by_app: dict[str, tuple[str, list[dict[str, Any]]]] = {}
-                    for st in all_streams:
-                        matched = [r for r in st.read_rows() if r["end"] > start_m and r["start"] < end_mf]
-                        if not matched:
-                            continue
-                        if st.slug not in by_app:
-                            by_app[st.slug] = (st.label, [])
-                        by_app[st.slug][1].extend(matched)
-
-                    if by_app:
-                        manifest = json.loads(manifest_path.read_text())
-                        base_tracks = [t for t in manifest.get("audio_tracks", []) if t.get("id") in ("mix", "mic")]
-                        next_idx = len(base_tracks)
-                        for slug, (label, rows) in sorted(by_app.items()):
-                            rows.sort(key=lambda r: r["start"])
-                            out_file = audio_dir / f"{clip_id}_{slug}.mka"
-                            _export_app_audio(rows, out_file)
-                            offset_s = round(max(0.0, rows[0]["start"] - start_m), 3)
-                            base_tracks.append({
-                                "index": next_idx,
-                                "id": f"app_{slug}",
-                                "label": label,
-                                "external_file": f"Audio/{out_file.name}",
-                                "offset_seconds": offset_s,
-                            })
-                            next_idx += 1
-                        manifest["audio_tracks"] = base_tracks
-                        manifest["dynamic_audio_apps"] = True
-                        atomic_write_json(manifest_path, manifest)
-                        print(f"Attached {len(by_app)} isolated per-app tracks to {clip_id}", flush=True)
-                except Exception as exc:
-                    print(f"Dynamic audio export failed for {clip_id}: {exc}", flush=True)
-
-            ending.wait(1.0)
+            ending.wait(0.5)
     finally:
         for st in list(active_streams.values()) + retired_streams:
             st.stop()
+        try:
+            _process_requests(_read_json(STATE_PATH), load_settings(), final=True)
+        except Exception:
+            pass
+        for job in list(recording_jobs.values()):
+            shutil.rmtree(job["stage_dir"], ignore_errors=True)
         shutil.rmtree(SHM_AUDIO_DIR, ignore_errors=True)
 
 

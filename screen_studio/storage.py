@@ -1,6 +1,7 @@
 """Verified HDD pinning, folder layout, and unified clip manifest helpers."""
 from __future__ import annotations
 
+import fcntl
 import json
 import math
 import os
@@ -90,7 +91,7 @@ def verify_recordings_root(cfg: dict[str, Any], create: bool = False, check_spac
         root = mount / name
         if create:
             root.mkdir(mode=0o700, exist_ok=True)
-            for sub in ("Clips", "Recordings", "Webcams", "Exports"):
+            for sub in ("Clips", "Recordings", "Webcams", "Audio", "Exports"):
                 (root / sub).mkdir(mode=0o700, exist_ok=True)
         _require(root.is_dir() and not root.is_symlink(), f"Recordings directory missing: {root}")
         st = os.statvfs(root)
@@ -183,12 +184,46 @@ def update_clip_manifest_webcam(
 ) -> None:
     if not manifest_path.exists():
         return
-    data = json.loads(manifest_path.read_text())
-    data["webcam_file"] = webcam_relpath
-    data["webcam_sync_offset_seconds"] = round(sync_offset_seconds, 4)
-    data["webcam_status"] = status
-    if error:
-        data["webcam_error"] = error
-    else:
-        data.pop("webcam_error", None)
-    atomic_write_json(manifest_path, data)
+    lock_path = manifest_path.with_suffix(".lock")
+    with lock_path.open("a") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        try:
+            data = json.loads(manifest_path.read_text())
+            data["webcam_file"] = webcam_relpath
+            data["webcam_sync_offset_seconds"] = round(sync_offset_seconds, 4)
+            data["webcam_status"] = status
+            if error:
+                data["webcam_error"] = error
+            else:
+                data.pop("webcam_error", None)
+            atomic_write_json(manifest_path, data)
+        finally:
+            fcntl.flock(lf, fcntl.LOCK_UN)
+    lock_path.unlink(missing_ok=True)
+
+
+def update_clip_manifest_audio_tracks(
+    manifest_path: pathlib.Path,
+    app_tracks: list[dict[str, Any]],
+) -> None:
+    """Safely attach isolated per-app audio tracks to a clip/recording manifest without racing webcam_daemon."""
+    if not manifest_path.exists():
+        return
+    lock_path = manifest_path.with_suffix(".lock")
+    with lock_path.open("a") as lf:
+        fcntl.flock(lf, fcntl.LOCK_EX)
+        try:
+            data = json.loads(manifest_path.read_text())
+            base_tracks = [t for t in data.get("audio_tracks", []) if t.get("id") in ("mix", "mic")]
+            next_idx = len(base_tracks)
+            for tr in app_tracks:
+                entry = dict(tr)
+                entry["index"] = next_idx
+                base_tracks.append(entry)
+                next_idx += 1
+            data["audio_tracks"] = base_tracks
+            data["dynamic_audio_apps"] = True
+            atomic_write_json(manifest_path, data)
+        finally:
+            fcntl.flock(lf, fcntl.LOCK_UN)
+    lock_path.unlink(missing_ok=True)

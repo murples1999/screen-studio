@@ -307,6 +307,59 @@ def export_clip(
                 filters.append(f"{''.join(concat_in)}concat=n={n_k}:v=1:a=0[vcut]")
                 current_v = "[vcut]"
 
+        # Background Music Track (lined up on the RESULT clip timeline: [0 .. effective_duration])
+        music_cfg = project.get("music") or {}
+        music_file = pathlib.Path(str(music_cfg.get("file_path") or "")) if music_cfg.get("file_path") else None
+        if music_cfg.get("enabled") and music_file and music_file.is_file():
+            m_trim_start = max(0.0, float(music_cfg.get("trim_start", 0.0)))
+            m_trim_end = float(music_cfg.get("trim_end", 0.0))
+            m_track_dur = float(music_cfg.get("track_duration", 0.0))
+            if m_trim_end <= m_trim_start and m_track_dur > m_trim_start:
+                m_trim_end = m_track_dur
+            m_offset = max(0.0, float(music_cfg.get("offset", 0.0)))
+            m_vol = max(0.0, min(2.0, float(music_cfg.get("volume", 0.35))))
+            m_fade_in = max(0.0, float(music_cfg.get("fade_in", 0.5)))
+            m_fade_out = max(0.0, float(music_cfg.get("fade_out", 1.0)))
+            m_loop = bool(music_cfg.get("loop", False))
+            m_dur = min(max(0.0, m_trim_end - m_trim_start), max(0.0, effective_duration - m_offset))
+            song_span = max(0.2, m_track_dur - m_trim_start) if m_track_dur > m_trim_start else m_dur
+            if m_dur >= 0.05 and m_vol > 0.0:
+                if m_loop and m_dur > song_span + 0.05:
+                    if m_trim_start <= 0.02:
+                        inputs += ["-stream_loop", "-1", "-t", f"{m_dur:.3f}", "-i", str(music_file)]
+                        m_chain = f"[{next_in_idx}:a:0]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume={m_vol:.3f}"
+                    else:
+                        loop_samples = max(1, int(round(song_span * 48000)))
+                        inputs += ["-ss", f"{m_trim_start:.3f}", "-t", f"{song_span:.3f}", "-i", str(music_file)]
+                        m_chain = (
+                            f"[{next_in_idx}:a:0]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,"
+                            f"aloop=loop=-1:size={loop_samples},atrim=0:{m_dur:.3f},asetpts=PTS-STARTPTS,volume={m_vol:.3f}"
+                        )
+                else:
+                    inputs += ["-ss", f"{m_trim_start:.3f}", "-t", f"{m_dur:.3f}", "-i", str(music_file)]
+                    m_chain = f"[{next_in_idx}:a:0]aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,volume={m_vol:.3f}"
+                next_in_idx += 1
+                fi = min(m_fade_in, m_dur * 0.45)
+                fo = min(m_fade_out, m_dur * 0.45)
+                if fi > 0.02:
+                    m_chain += f",afade=t=in:st=0:d={fi:.3f}"
+                if fo > 0.02:
+                    m_chain += f",afade=t=out:st={max(0.0, m_dur - fo):.3f}:d={fo:.3f}"
+                delay_ms = int(round(m_offset * 1000))
+                if delay_ms > 0:
+                    m_chain += f",adelay={delay_ms}|{delay_ms}"
+                filters.append(f"{m_chain}[amusic]")
+                if current_a:
+                    filters.append(
+                        f"{current_a}[amusic]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[afinal]"
+                    )
+                    current_a = "[afinal]"
+                else:
+                    filters.append(
+                        f"[amusic]apad=whole_dur={effective_duration:.3f},atrim=0:{effective_duration:.3f},asetpts=PTS-STARTPTS,alimiter=limit=0.95[afinal]"
+                    )
+                    current_a = "[afinal]"
+
         if current_a:
             audio_map = ["-map", current_a]
 
