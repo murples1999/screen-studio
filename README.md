@@ -30,7 +30,7 @@ Most Linux screen-recording setups force you to choose between clunky raw script
 ## Features
 
 ### Capture Engine (Zero Disk Wear)
-- **RAM-Backed Segmented Replay Ring**: Continuously buffers up to 10 minutes of hardware-encoded HEVC/H.264 60fps video in `/dev/shm` with zero SSD/HDD wear until you actually save a clip.
+- **RAM-Backed Segmented Replay Ring**: Continuously buffers a configurable rolling window of hardware-encoded HEVC/H.264 60fps video in `/dev/shm` with zero SSD/HDD wear until you actually save a clip.
 - **Flagship Clipping Actions**:
   - **Quick Clip (`60s`)** — Instant last-60-seconds save.
   - **Extended Clip (`5m`)** — Save up to 5 minutes when a great moment ran long.
